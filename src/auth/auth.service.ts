@@ -55,10 +55,6 @@ export class AuthService {
     return this.sessions.revoke(rawToken);
   }
 
-  logoutAll(userId: string): Promise<void> {
-    return this.sessions.revokeAll(userId);
-  }
-
   async getProfile(userId: string): Promise<UserProfile> {
     const user = await this.prisma.client.user.findUnique({
       where: { id: userId },

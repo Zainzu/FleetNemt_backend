@@ -79,18 +79,6 @@ export class AuthController {
   }
 
   @ApiBearerAuth()
-  @Post('logout-all')
-  @HttpCode(HttpStatus.OK)
-  @ResponseMessage('Logged out from all devices')
-  async logoutAll(
-    @CurrentUser() user: AuthUser,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    await this.auth.logoutAll(user.id);
-    this.cookie.clear(res);
-  }
-
-  @ApiBearerAuth()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.getProfile(user.id);
