@@ -1,13 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import {
-  IsEmail,
-  IsEnum,
-  IsNotEmpty,
-  IsString,
-  MaxLength,
-} from 'class-validator';
-import { ClientType } from '../../generated/prisma/client';
+import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
 export class LoginDto {
   @ApiProperty({ example: 'superadmin@fleetnemt.local' })
@@ -22,12 +15,4 @@ export class LoginDto {
   @IsNotEmpty()
   @MaxLength(128)
   password!: string;
-
-  @ApiProperty({
-    enum: ClientType,
-    description:
-      'WEB: refresh token is set as an httpOnly cookie. MOBILE: it is returned in the body.',
-  })
-  @IsEnum(ClientType)
-  clientType!: ClientType;
 }

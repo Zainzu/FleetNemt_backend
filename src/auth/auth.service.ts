@@ -3,9 +3,11 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ClientType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { inactiveReason } from './account-status';
 import { AUTH_ERRORS } from './auth.constants';
+import { CLIENT_ROLES } from './client-policy';
 import { LoginDto } from './dto/login.dto';
 import { PROFILE_SELECT, UserProfile } from './selects/profile.select';
 import { SessionService } from './session.service';
@@ -21,9 +23,13 @@ export class AuthService {
     private readonly sessions: SessionService,
   ) {}
 
-  async login(dto: LoginDto, meta: RequestMeta): Promise<LoginResult> {
+  async login(
+    dto: LoginDto,
+    clientType: ClientType,
+    meta: RequestMeta,
+  ): Promise<LoginResult> {
     const user = await this.prisma.client.user.findFirst({
-      where: { email: dto.email },
+      where: { email: dto.email, role: { in: CLIENT_ROLES[clientType] } },
       include: { company: true },
     });
 
@@ -40,7 +46,7 @@ export class AuthService {
       data: { lastLoginAt: new Date() },
     });
 
-    const tokens = await this.sessions.create(user.id, dto.clientType, meta);
+    const tokens = await this.sessions.create(user.id, clientType, meta);
     return { tokens, user: await this.getProfile(user.id) };
   }
 

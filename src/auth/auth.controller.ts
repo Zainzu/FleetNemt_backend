@@ -33,18 +33,39 @@ export class AuthController {
     private readonly cookie: RefreshCookieService,
   ) {}
 
+  /** Dashboard login: super admins and company admins only. */
   @Public()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 attempts / minute / IP
-  @Post('login')
+  @Post('web/login')
   @HttpCode(HttpStatus.OK)
   @ResponseMessage('Logged in')
-  async login(
+  async webLogin(
     @Body() dto: LoginDto,
     @ReqMeta() meta: RequestMeta,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { tokens, user } = await this.auth.login(dto, meta);
+    const { tokens, user } = await this.auth.login(dto, ClientType.WEB, meta);
+    return { ...this.sendTokens(res, tokens), user };
+  }
+
+  /** Driver app login: drivers only. */
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 attempts / minute / IP
+  @Post('mobile/login')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Logged in')
+  async mobileLogin(
+    @Body() dto: LoginDto,
+    @ReqMeta() meta: RequestMeta,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { tokens, user } = await this.auth.login(
+      dto,
+      ClientType.MOBILE,
+      meta,
+    );
     return { ...this.sendTokens(res, tokens), user };
   }
 
