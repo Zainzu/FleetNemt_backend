@@ -1,0 +1,64 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  COMPANY_ADMIN
+  DRIVER
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+}
+
+enum CompanyStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+// Base fields (id, createdAt, updatedAt, deletedAt) are repeated on every model:
+// Prisma has no model inheritance. Soft delete is handled in PrismaService.
+
+model Company {
+  id        String        @id @default(uuid()) @db.Uuid
+  name      String
+  address   String?
+  status    CompanyStatus @default(ACTIVE)
+  users     User[]
+  createdAt DateTime      @default(now()) @db.Timestamptz
+  updatedAt DateTime      @updatedAt @db.Timestamptz
+  deletedAt DateTime?     @db.Timestamptz
+
+  @@map("companies")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  firstName    String
+  lastName     String
+  /// Unique among rows that aren't deleted: partial unique index in the init migration.
+  email        String
+  phone        String?
+  passwordHash String
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  /// NULL only for SUPER_ADMIN: CHECK constraint in the init migration.
+  companyId    String?    @db.Uuid
+  company      Company?   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lastLoginAt  DateTime?  @db.Timestamptz
+  createdAt    DateTime   @default(now()) @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @db.Timestamptz
+  deletedAt    DateTime?  @db.Timestamptz
+
+  @@index([companyId])
+  @@map("users")
+}
