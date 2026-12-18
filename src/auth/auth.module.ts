@@ -1,0 +1,38 @@
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AppConfiguration } from '../config/configuration.interface';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
+import { RefreshCookieService } from './refresh-cookie.service';
+import { SessionService } from './session.service';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { RolesGuard } from './guards/roles.guard';
+
+@Module({
+  imports: [
+    JwtModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AppConfiguration, true>) => ({
+        secret: config.get('auth.accessSecret', { infer: true }),
+        signOptions: {
+          expiresIn: config.get('auth.accessTtlSeconds', { infer: true }),
+        },
+      }),
+    }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
+  ],
+  controllers: [AuthController],
+  providers: [
+    AuthService,
+    SessionService,
+    RefreshCookieService,
+    // Order matters: authenticate first, then check roles.
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+  ],
+  exports: [SessionService], // UsersModule will call revokeAll() when blocking a user
+})
+export class AuthModule {}

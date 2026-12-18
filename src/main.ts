@@ -1,14 +1,24 @@
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory, Reflector } from '@nestjs/core';
-import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
+import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { AppConfiguration } from './config/configuration.interface';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService<AppConfiguration, true>);
 
-  app.setGlobalPrefix('api')
+  app.setGlobalPrefix('api');
+
+  app.use(cookieParser()); // fills req.cookies (the web refresh token)
+  app.enableCors({
+    origin: config.get('app.corsOrigins', { infer: true }),
+    credentials: true, // lets the browser send the refresh cookie
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -20,13 +30,14 @@ async function bootstrap() {
   app.useGlobalInterceptors(new ResponseInterceptor(app.get(Reflector)));
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  const config = new DocumentBuilder()
-  .setTitle("FleetNemt API")
-  .addBearerAuth()
-  .build();
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('FleetNemt API')
+    .addBearerAuth()
+    .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('swagger',app,document)
-  await app.listen(process.env.PORT ?? 3000);
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('swagger', app, document);
+
+  await app.listen(config.get('app.port', { infer: true }));
 }
-bootstrap();
+void bootstrap();

@@ -1,0 +1,111 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { ClientType } from '../generated/prisma/client';
+import { AuthService } from './auth.service';
+import { CurrentUser } from './decorators/current-user.decorator';
+import { Public } from './decorators/public.decorator';
+import { ReqMeta } from './decorators/req-meta.decorator';
+import { LoginDto } from './dto/login.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { RefreshCookieService } from './refresh-cookie.service';
+import type { AuthUser } from './types/auth-user';
+import type { IssuedTokens } from './types/issued-tokens';
+import type { RequestMeta } from './types/request-meta';
+
+@ApiTags('Auth')
+@Controller('auth')
+export class AuthController {
+  constructor(
+    private readonly auth: AuthService,
+    private readonly cookie: RefreshCookieService,
+  ) {}
+
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 attempts / minute / IP
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Logged in')
+  async login(
+    @Body() dto: LoginDto,
+    @ReqMeta() meta: RequestMeta,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { tokens, user } = await this.auth.login(dto, meta);
+    return { ...this.sendTokens(res, tokens), user };
+  }
+
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refresh(
+    @Body() dto: RefreshTokenDto,
+    @ReqMeta() meta: RequestMeta,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const rawToken = dto.refreshToken ?? this.cookie.read(req);
+    const tokens = await this.auth.refresh(rawToken, meta);
+    return this.sendTokens(res, tokens);
+  }
+
+  // Public: the access token may already be expired. The refresh token proves who it is.
+  @Public()
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Logged out')
+  async logout(
+    @Body() dto: RefreshTokenDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.auth.logout(dto.refreshToken ?? this.cookie.read(req));
+    this.cookie.clear(res);
+  }
+
+  @ApiBearerAuth()
+  @Post('logout-all')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Logged out from all devices')
+  async logoutAll(
+    @CurrentUser() user: AuthUser,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    await this.auth.logoutAll(user.id);
+    this.cookie.clear(res);
+  }
+
+  @ApiBearerAuth()
+  @Get('me')
+  me(@CurrentUser() user: AuthUser) {
+    return this.auth.getProfile(user.id);
+  }
+
+  /** WEB: refresh token goes into the httpOnly cookie. MOBILE: into the body. */
+  private sendTokens(res: Response, tokens: IssuedTokens) {
+    const body = {
+      accessToken: tokens.accessToken,
+      expiresIn: tokens.expiresIn,
+    };
+    if (tokens.clientType === ClientType.MOBILE) {
+      return { ...body, refreshToken: tokens.refreshToken };
+    }
+    this.cookie.set(res, tokens.refreshToken, tokens.refreshTokenExpiresAt);
+    return body;
+  }
+}

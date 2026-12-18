@@ -1,14 +1,27 @@
-import { AppConfiguration } from "./configuration.interface";
+import { AppConfiguration } from './configuration.interface';
 
 const configuration = (): AppConfiguration => ({
   app: {
     name: process.env.APP_NAME!,
     port: parseInt(process.env.PORT ?? '3000', 10),
     environment: process.env.NODE_ENV ?? 'development',
+    corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+      .split(',')
+      .map((origin) => origin.trim()),
   },
 
   database: {
     url: process.env.DATABASE_URL!,
+  },
+
+  auth: {
+    accessSecret: process.env.JWT_ACCESS_SECRET!,
+    accessTtlSeconds: parseInt(process.env.JWT_ACCESS_TTL_SECONDS ?? '900', 10),
+    refreshTtlWebDays: parseInt(process.env.REFRESH_TTL_WEB_DAYS ?? '7', 10),
+    refreshTtlMobileDays: parseInt(
+      process.env.REFRESH_TTL_MOBILE_DAYS ?? '30',
+      10,
+    ),
   },
 });
 

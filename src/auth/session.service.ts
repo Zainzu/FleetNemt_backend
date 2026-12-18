@@ -1,0 +1,152 @@
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { AppConfiguration } from '../config/configuration.interface';
+import { ClientType, Session } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { inactiveReason } from './account-status';
+import { AUTH_ERRORS } from './auth.constants';
+import { IssuedTokens } from './types/issued-tokens';
+import { JwtPayload } from './types/jwt-payload';
+import { RequestMeta } from './types/request-meta';
+import {
+  formatRefreshToken,
+  generateSecret,
+  hashSecret,
+  parseRefreshToken,
+  secretMatches,
+} from './utils/refresh-token.util';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+type SessionTokenInfo = Pick<
+  Session,
+  'id' | 'userId' | 'clientType' | 'expiresAt'
+>;
+
+/** Owns the sessions table: issuing, rotating and revoking token pairs. */
+@Injectable()
+export class SessionService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService<AppConfiguration, true>,
+  ) {}
+
+  /** Starts a new session (one per device) and returns its first token pair. */
+  async create(
+    userId: string,
+    clientType: ClientType,
+    meta: RequestMeta,
+  ): Promise<IssuedTokens> {
+    const secret = generateSecret();
+    const session = await this.prisma.client.session.create({
+      data: {
+        userId,
+        clientType,
+        tokenHash: hashSecret(secret),
+        expiresAt: this.refreshExpiry(clientType),
+        ...meta,
+      },
+    });
+    return this.issueTokens(session, secret);
+  }
+
+  /** Swaps a refresh token for a new pair. The old refresh token stops working immediately. */
+  async rotate(
+    rawToken: string | undefined,
+    meta: RequestMeta,
+  ): Promise<IssuedTokens> {
+    const parsed = parseRefreshToken(rawToken);
+    if (!parsed) throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+
+    const session = await this.prisma.client.session.findUnique({
+      where: { id: parsed.sessionId },
+      include: { user: { include: { company: true } } },
+    });
+    if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+      throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+    }
+
+    if (!secretMatches(session.tokenHash, parsed.secret)) {
+      // A token that was already rotated is being replayed: assume it was stolen.
+      await this.revokeById(session.id);
+      throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+    }
+
+    const reason = inactiveReason(session.user);
+    if (reason) {
+      await this.revokeById(session.id);
+      throw new UnauthorizedException(reason);
+    }
+
+    const secret = generateSecret();
+    const expiresAt = this.refreshExpiry(session.clientType);
+    // Conditional on the old hash: if two refreshes race, only one wins.
+    const { count } = await this.prisma.client.session.updateMany({
+      where: { id: session.id, tokenHash: session.tokenHash, revokedAt: null },
+      data: {
+        tokenHash: hashSecret(secret),
+        expiresAt,
+        lastUsedAt: new Date(),
+        ...meta,
+      },
+    });
+    if (count === 0) {
+      throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+    }
+
+    return this.issueTokens({ ...session, expiresAt }, secret);
+  }
+
+  /** Ends the session this refresh token belongs to. Silent if it's already invalid. */
+  async revoke(rawToken: string | undefined): Promise<void> {
+    const parsed = parseRefreshToken(rawToken);
+    if (!parsed) return;
+    await this.prisma.client.session.updateMany({
+      where: {
+        id: parsed.sessionId,
+        tokenHash: hashSecret(parsed.secret),
+        revokedAt: null,
+      },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  /** Ends every session of a user. Call this too when blocking or deleting a user. */
+  async revokeAll(userId: string): Promise<void> {
+    await this.prisma.client.session.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  private async revokeById(id: string): Promise<void> {
+    await this.prisma.client.session.updateMany({
+      where: { id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  private async issueTokens(
+    session: SessionTokenInfo,
+    secret: string,
+  ): Promise<IssuedTokens> {
+    const payload: JwtPayload = { sub: session.userId };
+    return {
+      accessToken: await this.jwt.signAsync(payload),
+      expiresIn: this.config.get('auth.accessTtlSeconds', { infer: true }),
+      refreshToken: formatRefreshToken(session.id, secret),
+      refreshTokenExpiresAt: session.expiresAt,
+      clientType: session.clientType,
+    };
+  }
+
+  private refreshExpiry(clientType: ClientType): Date {
+    const days =
+      clientType === ClientType.MOBILE
+        ? this.config.get('auth.refreshTtlMobileDays', { infer: true })
+        : this.config.get('auth.refreshTtlWebDays', { infer: true });
+    return new Date(Date.now() + days * DAY_MS);
+  }
+}

@@ -25,6 +25,11 @@ enum CompanyStatus {
   SUSPENDED
 }
 
+enum ClientType {
+  WEB
+  MOBILE
+}
+
 // Base fields (id, createdAt, updatedAt, deletedAt) are repeated on every model:
 // Prisma has no model inheritance. Soft delete is handled in PrismaService.
 
@@ -55,10 +60,29 @@ model User {
   companyId    String?    @db.Uuid
   company      Company?   @relation(fields: [companyId], references: [id], onDelete: Restrict)
   lastLoginAt  DateTime?  @db.Timestamptz
+  sessions     Session[]
   createdAt    DateTime   @default(now()) @db.Timestamptz
   updatedAt    DateTime   @updatedAt @db.Timestamptz
   deletedAt    DateTime?  @db.Timestamptz
 
   @@index([companyId])
   @@map("users")
+}
+
+/// One row per logged-in device. The refresh token is "<id>.<secret>"; only SHA-256(secret) is stored.
+model Session {
+  id         String     @id @default(uuid()) @db.Uuid
+  userId     String     @db.Uuid
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientType ClientType
+  tokenHash  String
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime   @db.Timestamptz
+  revokedAt  DateTime?  @db.Timestamptz
+  lastUsedAt DateTime   @default(now()) @db.Timestamptz
+  createdAt  DateTime   @default(now()) @db.Timestamptz
+
+  @@index([userId])
+  @@map("sessions")
 }

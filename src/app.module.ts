@@ -6,6 +6,7 @@ import Joi from 'joi';
 import { validationSchema } from './config/validation.schema';
 import configuration from './config/configuration';
 import { PrismaModule } from './prisma/prisma.module';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
 
@@ -17,6 +18,7 @@ import { PrismaModule } from './prisma/prisma.module';
       envFilePath:'.env'
     }),
     PrismaModule,
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -9,5 +9,12 @@ export const validationSchema = Joi.object({
 
   APP_NAME: Joi.string().required(),
 
+  CORS_ORIGINS: Joi.string().default('http://localhost:5173'), // comma-separated
+
   DATABASE_URL: Joi.string().required(),
+
+  JWT_ACCESS_SECRET: Joi.string().min(32).required(),
+  JWT_ACCESS_TTL_SECONDS: Joi.number().integer().positive().default(900),
+  REFRESH_TTL_WEB_DAYS: Joi.number().integer().positive().default(7),
+  REFRESH_TTL_MOBILE_DAYS: Joi.number().integer().positive().default(30),
 });

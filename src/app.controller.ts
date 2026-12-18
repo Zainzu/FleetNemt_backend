@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { IsInt, IsNotEmpty, IsString, Min } from 'class-validator';
 import { AppService } from './app.service';
+import { Public } from './auth/decorators/public.decorator';
 import { ResponseMessage } from './common/decorators/response-message.decorator';
 import { paginate } from './common/responses/paginated.result';
 import { SuccessResponse } from './common/responses/success.response';
@@ -25,6 +26,8 @@ class TestCreateTripDto {
   passengers!: number;
 }
 
+// Test routes stay open until they're removed.
+@Public()
 @Controller()
 export class AppController {
   constructor(private readonly appService: AppService) {}

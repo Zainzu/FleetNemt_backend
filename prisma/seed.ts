@@ -1,6 +1,6 @@
 import 'dotenv/config';
-import * as argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { hashPassword } from '../src/auth/utils/password.util';
 import { PrismaClient, UserRole } from '../src/generated/prisma/client';
 
 function required(name: string): string {
@@ -30,7 +30,7 @@ async function main() {
         firstName: process.env.SUPER_ADMIN_FIRST_NAME ?? 'Super',
         lastName: process.env.SUPER_ADMIN_LAST_NAME ?? 'Admin',
         email,
-        passwordHash: await argon2.hash(required('SUPER_ADMIN_PASSWORD')),
+        passwordHash: await hashPassword(required('SUPER_ADMIN_PASSWORD')),
         role: UserRole.SUPER_ADMIN,
       },
     });
