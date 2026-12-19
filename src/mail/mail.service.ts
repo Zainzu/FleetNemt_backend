@@ -1,0 +1,46 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { createTransport, Transporter } from 'nodemailer';
+import { AppConfiguration } from '../config/configuration.interface';
+import { verificationCodeTemplate } from './templates/verification-code.template';
+
+@Injectable()
+export class MailService implements OnModuleInit {
+  private readonly logger = new Logger(MailService.name);
+  private readonly transporter: Transporter;
+  private readonly from: string;
+
+  constructor(config: ConfigService<AppConfiguration, true>) {
+    const mail = config.get('mail', { infer: true });
+    this.from = mail.from;
+    this.transporter = createTransport({
+      host: mail.host,
+      port: mail.port,
+      secure: mail.port === 465, // 465 = TLS from the start; 587 upgrades with STARTTLS
+      auth: { user: mail.user, pass: mail.password },
+    });
+  }
+
+  /** Checks the SMTP login at startup, so a wrong password shows up immediately, not on the first signup. */
+  async onModuleInit() {
+    try {
+      await this.transporter.verify();
+      this.logger.log('Mail server ready');
+    } catch (error) {
+      this.logger.error(
+        `Mail server unreachable: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  async sendVerificationCode(to: string, code: string): Promise<void> {
+    const { subject, text, html } = verificationCodeTemplate(code);
+    await this.transporter.sendMail({
+      from: this.from,
+      to,
+      subject,
+      text,
+      html,
+    });
+  }
+}

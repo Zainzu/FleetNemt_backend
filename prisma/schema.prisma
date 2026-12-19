@@ -30,6 +30,15 @@ enum ClientType {
   MOBILE
 }
 
+enum PackageStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum VerificationPurpose {
+  EMAIL_VERIFICATION
+}
+
 // Base fields (id, createdAt, updatedAt, deletedAt) are repeated on every model:
 // Prisma has no model inheritance. Soft delete is handled in PrismaService.
 
@@ -47,23 +56,26 @@ model Company {
 }
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  firstName    String
-  lastName     String
+  id                String             @id @default(uuid()) @db.Uuid
+  firstName         String
+  lastName          String
   /// Unique among rows that aren't deleted: partial unique index in the init migration.
-  email        String
-  phone        String?
-  passwordHash String
-  role         UserRole
-  status       UserStatus @default(ACTIVE)
+  email             String
+  phone             String?
+  passwordHash      String
+  role              UserRole
+  status            UserStatus         @default(ACTIVE)
   /// NULL only for SUPER_ADMIN: CHECK constraint in the init migration.
-  companyId    String?    @db.Uuid
-  company      Company?   @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  lastLoginAt  DateTime?  @db.Timestamptz
-  sessions     Session[]
-  createdAt    DateTime   @default(now()) @db.Timestamptz
-  updatedAt    DateTime   @updatedAt @db.Timestamptz
-  deletedAt    DateTime?  @db.Timestamptz
+  companyId         String?            @db.Uuid
+  company           Company?           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lastLoginAt       DateTime?          @db.Timestamptz
+  sessions          Session[]
+  /// null = email not verified yet
+  emailVerifiedAt   DateTime?          @db.Timestamptz
+  verificationCodes VerificationCode[]
+  createdAt         DateTime           @default(now()) @db.Timestamptz
+  updatedAt         DateTime           @updatedAt @db.Timestamptz
+  deletedAt         DateTime?          @db.Timestamptz
 
   @@index([companyId])
   @@map("users")
@@ -85,4 +97,36 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+model Package {
+  id           String        @id @default(uuid()) @db.Uuid
+  /// Unique ignoring case (LOWER(name) unique index in the add_packages migration).
+  name         String
+  maxDrivers   Int
+  durationDays Int
+  /// Price in cents: 4999 = $49.99. Integer, so it passes straight to payment gateways.
+  priceCents   Int
+  status       PackageStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now()) @db.Timestamptz
+  updatedAt    DateTime      @updatedAt @db.Timestamptz
+
+  @@map("packages")
+}
+
+/// One-time codes sent by email. Only SHA-256(code) is stored.
+model VerificationCode {
+  id        String              @id @default(uuid()) @db.Uuid
+  userId    String              @db.Uuid
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   VerificationPurpose
+  codeHash  String
+  attempts  Int                 @default(0)
+  expiresAt DateTime            @db.Timestamptz
+  /// When the code stopped being usable (entered correctly, or replaced by a newer code). null = usable.
+  usedAt    DateTime?           @db.Timestamptz
+  createdAt DateTime            @default(now()) @db.Timestamptz
+
+  @@index([userId, purpose])
+  @@map("verification_codes")
 }

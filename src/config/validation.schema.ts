@@ -17,4 +17,10 @@ export const validationSchema = Joi.object({
   JWT_ACCESS_TTL_SECONDS: Joi.number().integer().positive().default(900),
   REFRESH_TTL_WEB_DAYS: Joi.number().integer().positive().default(7),
   REFRESH_TTL_MOBILE_DAYS: Joi.number().integer().positive().default(30),
+
+  MAIL_HOST: Joi.string().default('smtp.gmail.com'),
+  MAIL_PORT: Joi.number().integer().default(465),
+  MAIL_USER: Joi.string().required(),
+  MAIL_PASSWORD: Joi.string().required(),
+  MAIL_FROM: Joi.string().required(),
 });

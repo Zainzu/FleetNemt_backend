@@ -1,14 +1,16 @@
 import {
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ClientType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { inactiveReason } from './account-status';
-import { AUTH_ERRORS } from './auth.constants';
+import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
 import { CLIENT_ROLES } from './client-policy';
 import { LoginDto } from './dto/login.dto';
+import { EmailVerificationService } from './email-verification.service';
 import { PROFILE_SELECT, UserProfile } from './selects/profile.select';
 import { SessionService } from './session.service';
 import { IssuedTokens } from './types/issued-tokens';
@@ -18,9 +20,12 @@ import { verifyPassword } from './utils/password.util';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessions: SessionService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   async login(
@@ -36,6 +41,23 @@ export class AuthService {
     const passwordOk = await verifyPassword(user?.passwordHash, dto.password);
     if (!user || !passwordOk) {
       throw new UnauthorizedException(AUTH_ERRORS.INVALID_CREDENTIALS);
+    }
+
+    if (!user.emailVerifiedAt) {
+      // Email a fresh code (unless one went out within the cooldown); the frontend
+      // sees errorCode and opens the verify page with this email.
+      await this.emailVerification
+        .send(user.id, user.email)
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Verification email to ${user.email} failed`,
+            error,
+          ),
+        );
+      throw new ForbiddenException({
+        message: AUTH_ERRORS.EMAIL_NOT_VERIFIED,
+        errorCode: AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED,
+      });
     }
 
     const reason = inactiveReason(user);

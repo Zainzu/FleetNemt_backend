@@ -14,4 +14,11 @@ export interface AppConfiguration {
     refreshTtlWebDays: number;
     refreshTtlMobileDays: number;
   };
+  mail: {
+    host: string;
+    port: number;
+    user: string;
+    password: string;
+    from: string;
+  };
 }

@@ -23,6 +23,14 @@ const configuration = (): AppConfiguration => ({
       10,
     ),
   },
+
+  mail: {
+    host: process.env.MAIL_HOST ?? 'smtp.gmail.com',
+    port: parseInt(process.env.MAIL_PORT ?? '465', 10),
+    user: process.env.MAIL_USER!,
+    password: process.env.MAIL_PASSWORD!,
+    from: process.env.MAIL_FROM!,
+  },
 });
 
 export default configuration;

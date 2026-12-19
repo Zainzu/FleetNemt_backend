@@ -7,7 +7,11 @@ import { AppConfiguration } from '../config/configuration.interface';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { RefreshCookieService } from './refresh-cookie.service';
+import { RegistrationController } from './registration.controller';
+import { RegistrationService } from './registration.service';
+import { EmailVerificationService } from './email-verification.service';
 import { SessionService } from './session.service';
+import { VerificationCodeService } from './verification-code.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 
@@ -24,11 +28,14 @@ import { RolesGuard } from './guards/roles.guard';
     }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, RegistrationController],
   providers: [
     AuthService,
     SessionService,
     RefreshCookieService,
+    VerificationCodeService,
+    EmailVerificationService,
+    RegistrationService,
     // Order matters: authenticate first, then check roles.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

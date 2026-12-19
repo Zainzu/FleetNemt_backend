@@ -20,10 +20,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     let statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Internal server error';
+    let errorCode: string | undefined;
 
     if (exception instanceof HttpException) {
       statusCode = exception.getStatus();
       message = this.extractMessage(exception);
+      errorCode = this.extractErrorCode(exception);
     }
 
     // Log anything that's our fault (5xx), with the stack.
@@ -35,7 +37,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
     }
 
-    res.status(statusCode).json(new ErrorResponse(statusCode, message));
+    res
+      .status(statusCode)
+      .json(new ErrorResponse(statusCode, message, errorCode));
   }
 
   /**
@@ -49,5 +53,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     const { message } = body as { message?: string | string[] };
     return message ?? exception.message;
+  }
+
+  /** Set when thrown as: new ForbiddenException({ message, errorCode }) */
+  private extractErrorCode(exception: HttpException): string | undefined {
+    const body = exception.getResponse();
+    if (typeof body === 'string') return undefined;
+    return (body as { errorCode?: string }).errorCode;
   }
 }

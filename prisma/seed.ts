@@ -32,6 +32,7 @@ async function main() {
         email,
         passwordHash: await hashPassword(required('SUPER_ADMIN_PASSWORD')),
         role: UserRole.SUPER_ADMIN,
+        emailVerifiedAt: new Date(),
       },
     });
     console.log(`Created super admin ${email}.`);
