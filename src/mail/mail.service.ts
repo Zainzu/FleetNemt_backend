@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
 import { AppConfiguration } from '../config/configuration.interface';
+import { driverWelcomeTemplate } from './templates/driver-welcome.template';
 import { verificationCodeTemplate } from './templates/verification-code.template';
 
 @Injectable()
@@ -35,6 +36,26 @@ export class MailService implements OnModuleInit {
 
   async sendVerificationCode(to: string, code: string): Promise<void> {
     const { subject, text, html } = verificationCodeTemplate(code);
+    await this.transporter.sendMail({
+      from: this.from,
+      to,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  async sendDriverWelcome(
+    to: string,
+    firstName: string,
+    companyName: string,
+    tempPassword: string,
+  ): Promise<void> {
+    const { subject, text, html } = driverWelcomeTemplate(
+      firstName,
+      companyName,
+      tempPassword,
+    );
     await this.transporter.sendMail({
       from: this.from,
       to,

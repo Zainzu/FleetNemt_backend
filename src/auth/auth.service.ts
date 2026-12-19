@@ -4,6 +4,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { CompanyPackagesService } from '../company-packages/company-packages.service';
 import { ClientType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { inactiveReason } from './account-status';
@@ -12,6 +13,7 @@ import { CLIENT_ROLES } from './client-policy';
 import { LoginDto } from './dto/login.dto';
 import { EmailVerificationService } from './email-verification.service';
 import { PROFILE_SELECT, UserProfile } from './selects/profile.select';
+import { AuthUser } from './types/auth-user';
 import { SessionService } from './session.service';
 import { IssuedTokens } from './types/issued-tokens';
 import { LoginResult } from './types/login-result';
@@ -26,6 +28,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly companyPackages: CompanyPackagesService,
   ) {}
 
   async login(
@@ -81,6 +84,15 @@ export class AuthService {
 
   logout(rawToken: string | undefined): Promise<void> {
     return this.sessions.revoke(rawToken);
+  }
+
+  /** Profile + the company's current package (null, or with isActive), so the frontend knows where to send the user. */
+  async getMe(user: AuthUser) {
+    const [profile, currentPackage] = await Promise.all([
+      this.getProfile(user.id),
+      user.companyId ? this.companyPackages.getCurrent(user.companyId) : null,
+    ]);
+    return { ...profile, currentPackage };
   }
 
   async getProfile(userId: string): Promise<UserProfile> {

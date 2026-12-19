@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { CompanyPackagesModule } from '../company-packages/company-packages.module';
 import { AppConfiguration } from '../config/configuration.interface';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -27,6 +28,7 @@ import { RolesGuard } from './guards/roles.guard';
       }),
     }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
+    CompanyPackagesModule,
   ],
   controllers: [AuthController, RegistrationController],
   providers: [

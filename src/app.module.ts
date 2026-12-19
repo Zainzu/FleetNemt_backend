@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
+import { CompaniesModule } from './companies/companies.module';
+import { CompanyPackagesModule } from './company-packages/company-packages.module';
+import { DriversModule } from './drivers/drivers.module';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
 import { MailModule } from './mail/mail.module';
@@ -20,6 +23,9 @@ import { PrismaModule } from './prisma/prisma.module';
     MailModule,
     AuthModule,
     PackagesModule,
+    CompanyPackagesModule,
+    CompaniesModule,
+    DriversModule,
   ],
   controllers: [AppController],
 })

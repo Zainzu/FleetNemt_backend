@@ -102,7 +102,7 @@ export class AuthController {
   @ApiBearerAuth()
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
-    return this.auth.getProfile(user.id);
+    return this.auth.getMe(user);
   }
 
   /** WEB: refresh token goes into the httpOnly cookie. MOBILE: into the body. */

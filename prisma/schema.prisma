@@ -43,14 +43,15 @@ enum VerificationPurpose {
 // Prisma has no model inheritance. Soft delete is handled in PrismaService.
 
 model Company {
-  id        String        @id @default(uuid()) @db.Uuid
-  name      String
-  address   String?
-  status    CompanyStatus @default(ACTIVE)
-  users     User[]
-  createdAt DateTime      @default(now()) @db.Timestamptz
-  updatedAt DateTime      @updatedAt @db.Timestamptz
-  deletedAt DateTime?     @db.Timestamptz
+  id              String           @id @default(uuid()) @db.Uuid
+  name            String
+  address         String?
+  status          CompanyStatus    @default(ACTIVE)
+  users           User[]
+  companyPackages CompanyPackage[]
+  createdAt       DateTime         @default(now()) @db.Timestamptz
+  updatedAt       DateTime         @updatedAt @db.Timestamptz
+  deletedAt       DateTime?        @db.Timestamptz
 
   @@map("companies")
 }
@@ -100,16 +101,17 @@ model Session {
 }
 
 model Package {
-  id           String        @id @default(uuid()) @db.Uuid
+  id              String           @id @default(uuid()) @db.Uuid
   /// Unique ignoring case (LOWER(name) unique index in the add_packages migration).
-  name         String
-  maxDrivers   Int
-  durationDays Int
+  name            String
+  maxDrivers      Int
+  durationDays    Int
   /// Price in cents: 4999 = $49.99. Integer, so it passes straight to payment gateways.
-  priceCents   Int
-  status       PackageStatus @default(ACTIVE)
-  createdAt    DateTime      @default(now()) @db.Timestamptz
-  updatedAt    DateTime      @updatedAt @db.Timestamptz
+  priceCents      Int
+  status          PackageStatus    @default(ACTIVE)
+  companyPackages CompanyPackage[]
+  createdAt       DateTime         @default(now()) @db.Timestamptz
+  updatedAt       DateTime         @updatedAt @db.Timestamptz
 
   @@map("packages")
 }
@@ -129,4 +131,28 @@ model VerificationCode {
 
   @@index([userId, purpose])
   @@map("verification_codes")
+}
+
+/// A package bought by a company. Active = isCurrent && now < endsAt.
+model CompanyPackage {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  company   Company @relation(fields: [companyId], references: [id])
+  packageId String  @db.Uuid
+  package   Package @relation(fields: [packageId], references: [id])
+
+  /// Copied from the package at purchase time, so later package edits don't change what was bought.
+  packageName  String
+  maxDrivers   Int
+  durationDays Int
+  priceCents   Int
+
+  startsAt  DateTime @db.Timestamptz
+  endsAt    DateTime @db.Timestamptz
+  /// Exactly one current row per company (partial unique index in the migration).
+  isCurrent Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([companyId])
+  @@map("company_packages")
 }
