@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { VerificationPurpose } from '../generated/prisma/client';
+import { COMPANY_ACCESS } from './account-status';
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import {
@@ -55,7 +56,7 @@ export class EmailedLinkService {
         usedAt: null,
         expiresAt: { gt: new Date() },
       },
-      include: { user: { include: { company: true } } },
+      include: { user: { include: { company: COMPANY_ACCESS } } },
     });
     return code && secretMatches(code.codeHash, parsed.secret) ? code : null;
   }

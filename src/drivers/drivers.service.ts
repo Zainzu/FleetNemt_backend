@@ -11,6 +11,8 @@ import { paginate } from '../common/responses/paginated.result';
 import { Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { packageStateWhere } from '../company-packages/package-state';
+import { PackageState } from '../company-packages/types/package-state';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import { DRIVER_ERROR_CODES, DRIVER_ERRORS } from './drivers.constants';
 import { CreateDriverDto } from './dto/create-driver.dto';
@@ -190,7 +192,7 @@ export class DriversService {
     await tx.$executeRaw`SELECT 1 FROM companies WHERE id = ${companyId}::uuid FOR UPDATE`;
 
     const pkg = await tx.companyPackage.findFirst({
-      where: { companyId, isCurrent: true, endsAt: { gt: new Date() } },
+      where: { companyId, ...packageStateWhere(PackageState.ACTIVE) },
       select: { maxDrivers: true },
     });
     if (!pkg) {

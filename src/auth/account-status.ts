@@ -1,6 +1,28 @@
-import { CompanyStatus, UserStatus } from '../generated/prisma/client';
+import {
+  PACKAGE_STATE_SELECT,
+  packageStateOf,
+} from '../company-packages/package-state';
+import { PackageState } from '../company-packages/types/package-state';
+import {
+  CompanyStatus,
+  Prisma,
+  UserRole,
+  UserStatus,
+} from '../generated/prisma/client';
 import { AUTH_ERRORS } from './auth.constants';
 import { AccountState } from './types/account-state';
+
+/** What to load of a user's company for inactiveReason. */
+export const COMPANY_ACCESS = {
+  select: {
+    status: true,
+    deletedAt: true,
+    companyPackages: {
+      where: { isCurrent: true },
+      select: PACKAGE_STATE_SELECT,
+    },
+  },
+} satisfies Prisma.User$companyArgs;
 
 /**
  * Why this user may not use the system right now, or null if they may.
@@ -16,6 +38,13 @@ export function inactiveReason(user: AccountState): string | null {
     return user.company.status === CompanyStatus.DEACTIVATED
       ? AUTH_ERRORS.COMPANY_DEACTIVATED
       : AUTH_ERRORS.COMPANY_SUSPENDED;
+  }
+  // Only drivers: the company admin must get in to see the status and choose a package.
+  if (
+    user.role === UserRole.DRIVER &&
+    packageStateOf(user.company?.companyPackages[0]) !== PackageState.ACTIVE
+  ) {
+    return AUTH_ERRORS.NO_ACTIVE_SUBSCRIPTION;
   }
   return null;
 }

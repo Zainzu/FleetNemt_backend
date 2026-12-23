@@ -81,5 +81,33 @@ export async function createE2eApp(mail: object) {
       })
     ).id;
 
-  return { app, prisma, run, email, call, addUser, addCompany };
+  /** Puts the company on a running package; its drivers can't log in without one. */
+  const addSubscription = async (companyId: string, maxDrivers = 5) => {
+    const terms = { maxDrivers, durationDays: 30, priceCents: 1000 };
+    const pkg = await prisma.client.package.create({
+      data: { name: `Plan ${randomUUID()}`, ...terms },
+    });
+    const { id } = await prisma.client.companyPackage.create({
+      data: {
+        companyId,
+        packageId: pkg.id,
+        packageName: pkg.name,
+        ...terms,
+        startsAt: new Date(),
+        endsAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      },
+    });
+    return { id, packageId: pkg.id };
+  };
+
+  return {
+    addSubscription,
+    app,
+    prisma,
+    run,
+    email,
+    call,
+    addUser,
+    addCompany,
+  };
 }

@@ -7,7 +7,7 @@ import {
 import { CompanyPackagesService } from '../company-packages/company-packages.service';
 import { ClientType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { inactiveReason } from './account-status';
+import { COMPANY_ACCESS, inactiveReason } from './account-status';
 import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
 import { CLIENT_ROLES } from './client-policy';
 import { LoginDto } from './dto/login.dto';
@@ -39,7 +39,7 @@ export class AuthService {
   ): Promise<LoginResult> {
     const user = await this.prisma.client.user.findFirst({
       where: { email: dto.email, role: { in: CLIENT_ROLES[clientType] } },
-      include: { company: true },
+      include: { company: COMPANY_ACCESS },
     });
 
     const passwordOk = await verifyPassword(user?.passwordHash, dto.password);

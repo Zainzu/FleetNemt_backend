@@ -52,6 +52,9 @@ describe('Companies (e2e)', () => {
       ['patch', `/companies/${id}`, { name: 'Hacked' }],
       ['get', `/companies/${id}/packages`],
       ['get', `/companies/${id}/status-history`],
+      ['post', `/companies/${id}/packages`, { packageId: id }],
+      ['patch', `/companies/${id}/subscription`, { action: 'PAUSED' }],
+      ['get', `/companies/${id}/subscription-history`],
       ['patch', `/companies/${id}/status`, { status: 'SUSPENDED' }],
       ['post', `/companies/${id}/invitation`],
     ];

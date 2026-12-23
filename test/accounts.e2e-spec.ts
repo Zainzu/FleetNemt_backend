@@ -31,6 +31,7 @@ describe('Accounts (e2e)', () => {
       role === UserRole.SUPER_ADMIN
         ? undefined
         : await e2e.addCompany(`Accounts ${name}`);
+    if (role === UserRole.DRIVER) await e2e.addSubscription(companyId!);
     const { id, token } = await e2e.addUser(name, role, companyId);
     await e2e.prisma.client.user.update({
       where: { id },
@@ -254,6 +255,7 @@ describe('Accounts (e2e)', () => {
     const boss = await setup(UserRole.SUPER_ADMIN);
     const admin = await setup();
     const tag = `Accounts acc${count} ${e2e.run}`; // the company name
+    const plan = await e2e.addSubscription(admin.companyId);
     const add = (name: string, userStatus?: UserStatus) =>
       e2e.addUser(
         `${name}${count}`,
@@ -285,6 +287,15 @@ describe('Accounts (e2e)', () => {
     expect(await list('&access=DEACTIVATED')).toEqual([off.id]);
     expect(await list('&access=PENDING')).toEqual([pending.id]);
     expect(await list('&access=COMPANY_BLOCKED')).toEqual([]);
+    expect(await list('&access=NO_SUBSCRIPTION')).toEqual([]);
+
+    // Without a running subscription the active driver is locked out, the admin isn't.
+    await e2e.prisma.client.companyPackage.update({
+      where: { id: plan.id },
+      data: { pausedAt: new Date() },
+    });
+    expect(await list('&access=NO_SUBSCRIPTION')).toEqual([on.id]);
+    expect(await list('&access=ACTIVE')).toEqual([admin.id]);
 
     await e2e.call(
       'patch',

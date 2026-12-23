@@ -38,6 +38,14 @@ enum PackageStatus {
   INACTIVE
 }
 
+enum PackageAction {
+  ACTIVATED
+  EXTENDED
+  PAUSED
+  RESUMED
+  CANCELLED
+}
+
 enum VerificationPurpose {
   EMAIL_VERIFICATION
   ACCOUNT_INVITATION
@@ -63,27 +71,28 @@ model Company {
 }
 
 model User {
-  id                   String                @id @default(uuid()) @db.Uuid
-  firstName            String
-  lastName             String
+  id                    String                 @id @default(uuid()) @db.Uuid
+  firstName             String
+  lastName              String
   /// Unique among rows that aren't deleted: partial unique index in the init migration.
-  email                String
-  phone                String?
-  passwordHash         String
-  role                 UserRole
-  status               UserStatus            @default(ACTIVE)
+  email                 String
+  phone                 String?
+  passwordHash          String
+  role                  UserRole
+  status                UserStatus             @default(ACTIVE)
   /// NULL only for SUPER_ADMIN: CHECK constraint in the init migration.
-  companyId            String?               @db.Uuid
-  company              Company?              @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  lastLoginAt          DateTime?             @db.Timestamptz
-  sessions             Session[]
+  companyId             String?                @db.Uuid
+  company               Company?               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lastLoginAt           DateTime?              @db.Timestamptz
+  sessions              Session[]
   /// null = email not verified yet
-  emailVerifiedAt      DateTime?             @db.Timestamptz
-  verificationCodes    VerificationCode[]
-  companyStatusChanges CompanyStatusChange[]
-  createdAt            DateTime              @default(now()) @db.Timestamptz
-  updatedAt            DateTime              @updatedAt @db.Timestamptz
-  deletedAt            DateTime?             @db.Timestamptz
+  emailVerifiedAt       DateTime?              @db.Timestamptz
+  verificationCodes     VerificationCode[]
+  companyStatusChanges  CompanyStatusChange[]
+  companyPackageChanges CompanyPackageChange[]
+  createdAt             DateTime               @default(now()) @db.Timestamptz
+  updatedAt             DateTime               @updatedAt @db.Timestamptz
+  deletedAt             DateTime?              @db.Timestamptz
 
   @@index([companyId])
   @@map("users")
@@ -156,7 +165,7 @@ model CompanyStatusChange {
   @@map("company_status_changes")
 }
 
-/// A package bought by a company. Active = isCurrent && now < endsAt.
+/// A package bought by a company. Active = isCurrent, not paused, not cancelled and now < endsAt.
 model CompanyPackage {
   id        String  @id @default(uuid()) @db.Uuid
   companyId String  @db.Uuid
@@ -170,12 +179,36 @@ model CompanyPackage {
   durationDays Int
   priceCents   Int
 
-  startsAt  DateTime @db.Timestamptz
-  endsAt    DateTime @db.Timestamptz
+  startsAt    DateTime               @db.Timestamptz
+  endsAt      DateTime               @db.Timestamptz
   /// Exactly one current row per company (partial unique index in the migration).
-  isCurrent Boolean  @default(true)
-  createdAt DateTime @default(now()) @db.Timestamptz
+  isCurrent   Boolean                @default(true)
+  /// Set while paused. Resuming moves endsAt later by the time paused, so no days are lost.
+  pausedAt    DateTime?              @db.Timestamptz
+  /// Ended early by a super admin. Final: the company needs a new package.
+  cancelledAt DateTime?              @db.Timestamptz
+  changes     CompanyPackageChange[]
+  createdAt   DateTime               @default(now()) @db.Timestamptz
 
   @@index([companyId])
   @@map("company_packages")
+}
+
+/// One row per thing a super admin did to a company's package: who, when and why.
+model CompanyPackageChange {
+  id               String         @id @default(uuid()) @db.Uuid
+  companyPackageId String         @db.Uuid
+  companyPackage   CompanyPackage @relation(fields: [companyPackageId], references: [id])
+  action           PackageAction
+  /// Days added: EXTENDED only.
+  days             Int?
+  /// The end date after the change.
+  endsAt           DateTime       @db.Timestamptz
+  reason           String?
+  changedById      String         @db.Uuid
+  changedBy        User           @relation(fields: [changedById], references: [id])
+  createdAt        DateTime       @default(now()) @db.Timestamptz
+
+  @@index([companyPackageId])
+  @@map("company_package_changes")
 }

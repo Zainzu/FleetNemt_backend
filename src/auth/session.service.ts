@@ -5,7 +5,7 @@ import { AppConfiguration } from '../config/configuration.interface';
 import { ClientType, Session } from '../generated/prisma/client';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import { PrismaService } from '../prisma/prisma.service';
-import { inactiveReason } from './account-status';
+import { COMPANY_ACCESS, inactiveReason } from './account-status';
 import { AUTH_ERRORS } from './auth.constants';
 import { IssuedTokens } from './types/issued-tokens';
 import { JwtPayload } from './types/jwt-payload';
@@ -63,7 +63,7 @@ export class SessionService {
 
     const session = await this.prisma.client.session.findUnique({
       where: { id: parsed.sessionId },
-      include: { user: { include: { company: true } } },
+      include: { user: { include: { company: COMPANY_ACCESS } } },
     });
     if (!session || session.revokedAt || session.expiresAt <= new Date()) {
       throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
@@ -77,7 +77,10 @@ export class SessionService {
 
     const reason = inactiveReason(session.user);
     if (reason) {
-      await this.revokeById(session.id);
+      // Kept when only the subscription stopped: the driver is back in once it is active again.
+      if (reason !== AUTH_ERRORS.NO_ACTIVE_SUBSCRIPTION) {
+        await this.revokeById(session.id);
+      }
       throw new UnauthorizedException(reason);
     }
 

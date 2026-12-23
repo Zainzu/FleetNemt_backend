@@ -12,6 +12,8 @@ export const AUTH_ERRORS = {
   ACCOUNT_BLOCKED: 'Your account is blocked',
   COMPANY_SUSPENDED: 'Your company account is suspended',
   COMPANY_DEACTIVATED: 'Your company account is deactivated',
+  NO_ACTIVE_SUBSCRIPTION:
+    'Your company has no active subscription. Please contact your company.',
   FORBIDDEN_ROLE: 'You do not have permission for this action',
   EMAIL_TAKEN: 'An account with this email already exists',
   EMAIL_NOT_VERIFIED:

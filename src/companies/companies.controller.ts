@@ -14,6 +14,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthUser } from '../auth/types/auth-user';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { CompanyPackagesService } from '../company-packages/company-packages.service';
+import { PurchasePackageDto } from '../company-packages/dto/purchase-package.dto';
+import { UpdateSubscriptionDto } from '../company-packages/dto/update-subscription.dto';
 import { UserRole } from '../generated/prisma/client';
 import { CompaniesService } from './companies.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
@@ -26,7 +29,10 @@ import { UpdateCompanyStatusDto } from './dto/update-company-status.dto';
 @Roles(UserRole.SUPER_ADMIN)
 @Controller('companies')
 export class CompaniesController {
-  constructor(private readonly companies: CompaniesService) {}
+  constructor(
+    private readonly companies: CompaniesService,
+    private readonly companyPackages: CompanyPackagesService,
+  ) {}
 
   /** Creates a company and emails its admin a link to set their password. */
   @Post()
@@ -54,6 +60,37 @@ export class CompaniesController {
     @Query() query: PaginationQueryDto,
   ) {
     return this.companies.findPackageHistory(id, query);
+  }
+
+  /** Starts a package for the company right away, replacing the one it has. */
+  @Post(':id/packages')
+  @ResponseMessage('Package activated')
+  activatePackage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: PurchasePackageDto,
+  ) {
+    return this.companyPackages.purchase(id, dto.packageId, user.id);
+  }
+
+  /** Extend, pause, resume or cancel the company's current package. */
+  @Patch(':id/subscription')
+  @ResponseMessage('Subscription updated')
+  updateSubscription(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateSubscriptionDto,
+  ) {
+    return this.companyPackages.updateSubscription(id, dto, user.id);
+  }
+
+  /** What super admins did to the company's packages, newest first. */
+  @Get(':id/subscription-history')
+  findSubscriptionHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PaginationQueryDto,
+  ) {
+    return this.companies.findSubscriptionHistory(id, query);
   }
 
   /** Status changes with who, when and why, newest first. */

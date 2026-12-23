@@ -8,7 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
-import { inactiveReason } from '../account-status';
+import { COMPANY_ACCESS, inactiveReason } from '../account-status';
 import { AUTH_ERRORS } from '../auth.constants';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { JwtPayload } from '../types/jwt-payload';
@@ -52,7 +52,7 @@ export class JwtAuthGuard implements CanActivate {
           companyId: true,
           status: true,
           deletedAt: true,
-          company: { select: { status: true, deletedAt: true } },
+          company: COMPANY_ACCESS,
         },
       }),
       this.isSignedOut(payload),

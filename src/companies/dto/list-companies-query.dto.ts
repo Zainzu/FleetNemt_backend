@@ -3,7 +3,7 @@ import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { Trim } from '../../common/transformers/trim.transform';
 import { CompanyStatus } from '../../generated/prisma/client';
-import { PackageState } from '../types/package-state';
+import { PackageState } from '../../company-packages/types/package-state';
 
 export class ListCompaniesQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({

@@ -11,6 +11,12 @@ import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { paginate } from '../common/responses/paginated.result';
 import { CompanyPackagesService } from '../company-packages/company-packages.service';
 import {
+  PACKAGE_STATE_SELECT,
+  packageStateOf,
+  packageStateWhere,
+} from '../company-packages/package-state';
+import { PackageState } from '../company-packages/types/package-state';
+import {
   Prisma,
   UserRole,
   UserStatus,
@@ -22,7 +28,6 @@ import { CreateCompanyDto } from './dto/create-company.dto';
 import { ListCompaniesQueryDto } from './dto/list-companies-query.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
 import { UpdateCompanyStatusDto } from './dto/update-company-status.dto';
-import { PackageState } from './types/package-state';
 
 /** Company admins that aren't soft-deleted (relation includes skip the soft-delete filter). */
 const LIVE_ADMINS = {
@@ -68,7 +73,7 @@ const CURRENT_PACKAGE_SELECT = {
   packageName: true,
   maxDrivers: true,
   startsAt: true,
-  endsAt: true,
+  ...PACKAGE_STATE_SELECT,
 } satisfies Prisma.CompanyPackageSelect;
 
 /** Super admin view of companies. */
@@ -189,7 +194,7 @@ export class CompaniesService {
           ...company,
           admin: users[0] ?? null,
           currentPackage: current,
-          packageState: this.packageStateOf(current),
+          packageState: packageStateOf(current),
           activeDrivers: _count.users,
         };
       },
@@ -226,7 +231,7 @@ export class CompaniesService {
         invitationPending: this.isInvitationPending({ verificationCodes }),
       })),
       currentPackage,
-      packageState: this.packageStateOf(currentPackage),
+      packageState: packageStateOf(currentPackage),
       activeDrivers: _count.users,
     };
   }
@@ -234,6 +239,11 @@ export class CompaniesService {
   async findPackageHistory(id: string, query: PaginationQueryDto) {
     await this.assertExists(id);
     return this.companyPackages.findAll(id, query);
+  }
+
+  async findSubscriptionHistory(id: string, query: PaginationQueryDto) {
+    await this.assertExists(id);
+    return this.companyPackages.findChanges(id, query);
   }
 
   async findStatusHistory(id: string, { page, limit }: PaginationQueryDto) {
@@ -335,27 +345,13 @@ export class CompaniesService {
       ];
     }
 
-    const now = new Date();
-    if (packageState === PackageState.ACTIVE) {
-      where.companyPackages = {
-        some: { isCurrent: true, endsAt: { gt: now } },
-      };
-    } else if (packageState === PackageState.EXPIRED) {
-      where.companyPackages = {
-        some: { isCurrent: true, endsAt: { lte: now } },
-      };
-    } else if (packageState === PackageState.NONE) {
+    if (packageState === PackageState.NONE) {
       where.companyPackages = { none: {} };
+    } else if (packageState) {
+      where.companyPackages = { some: packageStateWhere(packageState) };
     }
 
     return where;
-  }
-
-  private packageStateOf(current: { endsAt: Date } | null): PackageState {
-    if (!current) return PackageState.NONE;
-    return current.endsAt > new Date()
-      ? PackageState.ACTIVE
-      : PackageState.EXPIRED;
   }
 
   private async assertExists(id: string): Promise<void> {

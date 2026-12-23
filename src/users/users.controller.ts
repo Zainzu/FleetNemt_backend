@@ -5,7 +5,7 @@ import { UserRole } from '../generated/prisma/client';
 import { ListUsersQueryDto } from './dto/list-users-query.dto';
 import { UsersService } from './users.service';
 
-/** View only: access is controlled per company (PATCH /companies/:id/status). */
+/** View only: access is controlled per company (its status and its subscription). */
 @ApiTags('Users')
 @ApiBearerAuth()
 @Roles(UserRole.SUPER_ADMIN)

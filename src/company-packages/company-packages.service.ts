@@ -7,6 +7,7 @@ import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { paginate } from '../common/responses/paginated.result';
 import {
   CompanyPackage,
+  PackageAction,
   PackageStatus,
   Prisma,
   UserRole,
@@ -15,10 +16,14 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import {
+  ALLOWED_ACTIONS,
   COMPANY_PACKAGE_ERROR_CODES,
   COMPANY_PACKAGE_ERRORS,
 } from './company-packages.constants';
+import { UpdateSubscriptionDto } from './dto/update-subscription.dto';
+import { packageStateOf, packageStateWhere } from './package-state';
 import { CurrentPackage } from './types/current-package';
+import { PackageState } from './types/package-state';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,10 +39,14 @@ export class CompanyPackagesService {
    * A package smaller than the number of active drivers is refused while the current one is
    * running: the admin picks who to deactivate. Once it has expired they can't reach the drivers
    * page, so the purchase goes through and the drivers that don't fit are deactivated at random.
+   *
+   * `activatedById` is the super admin doing it for the company, or empty when the company itself
+   * buys. A company can't buy its way out of a pause; a super admin can replace a paused package.
    */
   async purchase(
     companyId: string,
     packageId: string,
+    activatedById?: string,
   ): Promise<CompanyPackage & { deactivatedDrivers: number }> {
     const pkg = await this.prisma.client.package.findFirst({
       where: { id: packageId, status: PackageStatus.ACTIVE },
@@ -49,16 +58,23 @@ export class CompanyPackagesService {
     try {
       return await this.prisma.client.$transaction(async (tx) => {
         // The same lock adding or activating a driver takes, so the count can't change meanwhile.
-        await tx.$executeRaw`SELECT 1 FROM companies WHERE id = ${companyId}::uuid FOR UPDATE`;
+        await this.lockCompany(tx, companyId);
 
         const now = new Date();
-        const running = await tx.companyPackage.findFirst({
-          where: { companyId, isCurrent: true, endsAt: { gt: now } },
-          select: { packageId: true, endsAt: true },
+        const current = await tx.companyPackage.findFirst({
+          where: { companyId, isCurrent: true },
         });
+        const state = packageStateOf(current);
+        if (state === PackageState.PAUSED && !activatedById) {
+          throw new ConflictException({
+            message: COMPANY_PACKAGE_ERRORS.PAUSED,
+            errorCode: COMPANY_PACKAGE_ERROR_CODES.SUBSCRIPTION_PAUSED,
+          });
+        }
+        const running = state === PackageState.ACTIVE ? current : null;
         if (running?.packageId === packageId) {
           throw new ConflictException(
-            `You already have an active ${pkg.name} package until ${running.endsAt.toISOString().slice(0, 10)}`,
+            `${activatedById ? 'This company already has' : 'You already have'} an active ${pkg.name} package until ${running.endsAt.toISOString().slice(0, 10)}`,
           );
         }
 
@@ -68,10 +84,12 @@ export class CompanyPackagesService {
         const excess = Math.max(0, active - pkg.maxDrivers);
         if (excess && running) {
           throw new ConflictException({
-            message: COMPANY_PACKAGE_ERRORS.tooManyDrivers(
-              active,
-              pkg.maxDrivers,
-            ),
+            message: activatedById
+              ? COMPANY_PACKAGE_ERRORS.companyHasTooManyDrivers(
+                  active,
+                  pkg.maxDrivers,
+                )
+              : COMPANY_PACKAGE_ERRORS.tooManyDrivers(active, pkg.maxDrivers),
             errorCode: COMPANY_PACKAGE_ERROR_CODES.TOO_MANY_ACTIVE_DRIVERS,
           });
         }
@@ -91,6 +109,15 @@ export class CompanyPackagesService {
             priceCents: pkg.priceCents,
             startsAt: now,
             endsAt: new Date(now.getTime() + pkg.durationDays * DAY_MS),
+            ...(activatedById && {
+              changes: {
+                create: {
+                  action: PackageAction.ACTIVATED,
+                  endsAt: new Date(now.getTime() + pkg.durationDays * DAY_MS),
+                  changedById: activatedById,
+                },
+              },
+            }),
           },
         });
         return { ...created, deactivatedDrivers: excess };
@@ -109,13 +136,99 @@ export class CompanyPackagesService {
     }
   }
 
-  /** The current package (running or expired), or null if the company never had one. */
+  /**
+   * Extends, pauses, resumes or cancels the current package and records who did it and why.
+   * Pausing and cancelling lock out the company's drivers on their next request.
+   */
+  updateSubscription(
+    companyId: string,
+    { action, days, reason }: UpdateSubscriptionDto,
+    changedById: string,
+  ): Promise<CurrentPackage> {
+    return this.prisma.client.$transaction(async (tx) => {
+      await this.lockCompany(tx, companyId);
+      const current = await tx.companyPackage.findFirst({
+        where: { companyId, isCurrent: true },
+      });
+      const state = packageStateOf(current);
+      if (!current || !ALLOWED_ACTIONS[state].includes(action)) {
+        throw new ConflictException(
+          COMPANY_PACKAGE_ERRORS.actionNotAllowed(state, action),
+        );
+      }
+
+      const now = new Date();
+      const data: Prisma.CompanyPackageUpdateInput = {};
+      if (action === PackageAction.PAUSED) data.pausedAt = now;
+      if (action === PackageAction.CANCELLED) data.cancelledAt = now;
+      if (action === PackageAction.RESUMED) {
+        const paused = now.getTime() - current.pausedAt!.getTime();
+        data.pausedAt = null;
+        data.endsAt = new Date(current.endsAt.getTime() + paused);
+      }
+      if (action === PackageAction.EXTENDED) {
+        // An expired package gets its days from today, not from the day it ran out.
+        const from =
+          state === PackageState.EXPIRED ? now.getTime() : +current.endsAt;
+        data.endsAt = new Date(from + days! * DAY_MS);
+      }
+
+      const updated = await tx.companyPackage.update({
+        where: { id: current.id },
+        data,
+      });
+      await tx.companyPackageChange.create({
+        data: {
+          companyPackageId: current.id,
+          action,
+          days: action === PackageAction.EXTENDED ? days : null,
+          endsAt: updated.endsAt,
+          reason: reason || null,
+          changedById,
+        },
+      });
+      return this.withState(updated);
+    });
+  }
+
+  /** What super admins did to the company's packages, newest first. */
+  async findChanges(companyId: string, { page, limit }: PaginationQueryDto) {
+    const where = { companyPackage: { companyId } };
+    const [items, total] = await Promise.all([
+      this.prisma.client.companyPackageChange.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          action: true,
+          days: true,
+          endsAt: true,
+          reason: true,
+          createdAt: true,
+          companyPackage: { select: { packageName: true } },
+          changedBy: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.client.companyPackageChange.count({ where }),
+    ]);
+    return paginate(
+      items.map(({ companyPackage, ...change }) => ({
+        ...change,
+        packageName: companyPackage.packageName,
+      })),
+      total,
+      { page, limit },
+    );
+  }
+
+  /** The current package in any state, or null if the company never had one. */
   async getCurrent(companyId: string): Promise<CurrentPackage | null> {
     const current = await this.prisma.client.companyPackage.findFirst({
       where: { companyId, isCurrent: true },
     });
-    if (!current) return null;
-    return { ...current, isActive: current.endsAt > new Date() };
+    return current && this.withState(current);
   }
 
   /** Drivers using a seat. Works without an active package, unlike the drivers endpoints. */
@@ -128,7 +241,7 @@ export class CompanyPackagesService {
 
   async hasActivePackage(companyId: string): Promise<boolean> {
     const count = await this.prisma.client.companyPackage.count({
-      where: { companyId, isCurrent: true, endsAt: { gt: new Date() } },
+      where: { companyId, ...packageStateWhere(PackageState.ACTIVE) },
     });
     return count > 0;
   }
@@ -145,6 +258,20 @@ export class CompanyPackagesService {
       this.prisma.client.companyPackage.count({ where }),
     ]);
     return paginate(items, total, { page, limit });
+  }
+
+  private withState(row: CompanyPackage): CurrentPackage {
+    const state = packageStateOf(row);
+    return { ...row, state, isActive: state === PackageState.ACTIVE };
+  }
+
+  /** Makes package and driver changes of one company wait for each other. */
+  private async lockCompany(tx: PrismaTx, companyId: string): Promise<void> {
+    const found = await tx.$queryRaw<unknown[]>`
+      SELECT 1 FROM companies WHERE id = ${companyId}::uuid AND "deletedAt" IS NULL FOR UPDATE`;
+    if (!found.length) {
+      throw new NotFoundException(COMPANY_PACKAGE_ERRORS.COMPANY_NOT_FOUND);
+    }
   }
 
   private activeDriversOf(companyId: string) {
