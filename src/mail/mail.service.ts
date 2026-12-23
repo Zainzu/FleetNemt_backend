@@ -2,7 +2,9 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport, Transporter } from 'nodemailer';
 import { AppConfiguration } from '../config/configuration.interface';
+import { companyInvitationTemplate } from './templates/company-invitation.template';
 import { driverWelcomeTemplate } from './templates/driver-welcome.template';
+import { passwordResetTemplate } from './templates/password-reset.template';
 import { verificationCodeTemplate } from './templates/verification-code.template';
 
 @Injectable()
@@ -36,6 +38,38 @@ export class MailService implements OnModuleInit {
 
   async sendVerificationCode(to: string, code: string): Promise<void> {
     const { subject, text, html } = verificationCodeTemplate(code);
+    await this.transporter.sendMail({
+      from: this.from,
+      to,
+      subject,
+      text,
+      html,
+    });
+  }
+
+  async sendPasswordReset(
+    to: string,
+    firstName: string,
+    link: string,
+  ): Promise<void> {
+    await this.transporter.sendMail({
+      from: this.from,
+      to,
+      ...passwordResetTemplate(firstName, link),
+    });
+  }
+
+  async sendCompanyInvitation(
+    to: string,
+    firstName: string,
+    companyName: string,
+    link: string,
+  ): Promise<void> {
+    const { subject, text, html } = companyInvitationTemplate(
+      firstName,
+      companyName,
+      link,
+    );
     await this.transporter.sendMail({
       from: this.from,
       to,

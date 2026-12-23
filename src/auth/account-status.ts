@@ -13,7 +13,9 @@ export function inactiveReason(user: AccountState): string | null {
     user.company &&
     (user.company.deletedAt || user.company.status !== CompanyStatus.ACTIVE)
   ) {
-    return AUTH_ERRORS.COMPANY_SUSPENDED;
+    return user.company.status === CompanyStatus.DEACTIVATED
+      ? AUTH_ERRORS.COMPANY_DEACTIVATED
+      : AUTH_ERRORS.COMPANY_SUSPENDED;
   }
   return null;
 }

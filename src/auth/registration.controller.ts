@@ -13,11 +13,14 @@ import type { Response } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { Public } from './decorators/public.decorator';
 import { ReqMeta } from './decorators/req-meta.decorator';
+import { AcceptInvitationDto } from './dto/accept-invitation.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
+import { InvitationService } from './invitation.service';
 import { RefreshCookieService } from './refresh-cookie.service';
 import { RegistrationService } from './registration.service';
+import type { LoginResult } from './types/login-result';
 import type { RequestMeta } from './types/request-meta';
 
 @ApiTags('Auth - Registration')
@@ -27,6 +30,7 @@ import type { RequestMeta } from './types/request-meta';
 export class RegistrationController {
   constructor(
     private readonly registration: RegistrationService,
+    private readonly invitations: InvitationService,
     private readonly cookie: RefreshCookieService,
   ) {}
 
@@ -46,13 +50,20 @@ export class RegistrationController {
     @ReqMeta() meta: RequestMeta,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { tokens, user } = await this.registration.verifyEmail(dto, meta);
-    this.cookie.set(res, tokens.refreshToken, tokens.refreshTokenExpiresAt);
-    return {
-      accessToken: tokens.accessToken,
-      expiresIn: tokens.expiresIn,
-      user,
-    };
+    return this.logIn(res, await this.registration.verifyEmail(dto, meta));
+  }
+
+  /** An invited company admin sets their password from the emailed link. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('accept-invitation')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Password set')
+  async acceptInvitation(
+    @Body() dto: AcceptInvitationDto,
+    @ReqMeta() meta: RequestMeta,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.logIn(res, await this.invitations.accept(dto, meta));
   }
 
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
@@ -61,5 +72,15 @@ export class RegistrationController {
   @ResponseMessage('A new verification code has been sent to your email')
   async resend(@Body() dto: ResendVerificationDto) {
     await this.registration.resendCode(dto.email);
+  }
+
+  /** Refresh token in the httpOnly cookie, the rest in the body. */
+  private logIn(res: Response, { tokens, user }: LoginResult) {
+    this.cookie.set(res, tokens.refreshToken, tokens.refreshTokenExpiresAt);
+    return {
+      accessToken: tokens.accessToken,
+      expiresIn: tokens.expiresIn,
+      user,
+    };
   }
 }

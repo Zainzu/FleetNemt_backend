@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { AppConfiguration } from '../config/configuration.interface';
 import { ClientType, Session } from '../generated/prisma/client';
+import { PrismaTx } from '../prisma/prisma-tx.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { inactiveReason } from './account-status';
 import { AUTH_ERRORS } from './auth.constants';
@@ -113,10 +114,20 @@ export class SessionService {
     });
   }
 
-  /** Ends every session of a user. Call this too when blocking or deleting a user. */
-  async revokeAll(userId: string): Promise<void> {
-    await this.prisma.client.session.updateMany({
-      where: { userId, revokedAt: null },
+  /**
+   * Ends every session of a user, or all but `except`. Their access tokens stop working too.
+   * Call this when blocking or deleting a user.
+   */
+  async revokeAll(
+    userId: string,
+    { tx, except }: { tx?: PrismaTx; except?: string } = {},
+  ): Promise<void> {
+    await (tx ?? this.prisma.client).session.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+        ...(except && { id: { not: except } }),
+      },
       data: { revokedAt: new Date() },
     });
   }
@@ -132,7 +143,7 @@ export class SessionService {
     session: SessionTokenInfo,
     secret: string,
   ): Promise<IssuedTokens> {
-    const payload: JwtPayload = { sub: session.userId };
+    const payload: JwtPayload = { sub: session.userId, sid: session.id };
     return {
       accessToken: await this.jwt.signAsync(payload),
       expiresIn: this.config.get('auth.accessTtlSeconds', { infer: true }),

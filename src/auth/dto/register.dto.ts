@@ -8,6 +8,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { NormalizeEmail } from '../../common/transformers/normalize-email.transform';
+import { Trim } from '../../common/transformers/trim.transform';
 
 export class RegisterDto {
   @ApiProperty({ example: 'Ali' })
@@ -40,12 +41,14 @@ export class RegisterDto {
   phone?: string;
 
   @ApiProperty({ example: 'Acme Transport LLC' })
+  @Trim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
   companyName!: string;
 
   @ApiProperty({ example: '12 Main St, Dallas, TX' })
+  @Trim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)

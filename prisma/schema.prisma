@@ -22,7 +22,10 @@ enum UserStatus {
 
 enum CompanyStatus {
   ACTIVE
+  /// Temporary block, e.g. non-payment.
   SUSPENDED
+  /// The company has left. Same block, data kept, can be reactivated.
+  DEACTIVATED
 }
 
 enum ClientType {
@@ -37,46 +40,50 @@ enum PackageStatus {
 
 enum VerificationPurpose {
   EMAIL_VERIFICATION
+  ACCOUNT_INVITATION
+  PASSWORD_RESET
 }
 
 // Base fields (id, createdAt, updatedAt, deletedAt) are repeated on every model:
 // Prisma has no model inheritance. Soft delete is handled in PrismaService.
 
 model Company {
-  id              String           @id @default(uuid()) @db.Uuid
+  id              String                @id @default(uuid()) @db.Uuid
   name            String
   address         String?
-  status          CompanyStatus    @default(ACTIVE)
+  status          CompanyStatus         @default(ACTIVE)
   users           User[]
   companyPackages CompanyPackage[]
-  createdAt       DateTime         @default(now()) @db.Timestamptz
-  updatedAt       DateTime         @updatedAt @db.Timestamptz
-  deletedAt       DateTime?        @db.Timestamptz
+  statusChanges   CompanyStatusChange[]
+  createdAt       DateTime              @default(now()) @db.Timestamptz
+  updatedAt       DateTime              @updatedAt @db.Timestamptz
+  deletedAt       DateTime?             @db.Timestamptz
 
   @@map("companies")
 }
 
 model User {
-  id                String             @id @default(uuid()) @db.Uuid
-  firstName         String
-  lastName          String
+  id                   String                @id @default(uuid()) @db.Uuid
+  firstName            String
+  lastName             String
   /// Unique among rows that aren't deleted: partial unique index in the init migration.
-  email             String
-  phone             String?
-  passwordHash      String
-  role              UserRole
-  status            UserStatus         @default(ACTIVE)
+  email                String
+  phone                String?
+  passwordHash         String
+  role                 UserRole
+  status               UserStatus            @default(ACTIVE)
   /// NULL only for SUPER_ADMIN: CHECK constraint in the init migration.
-  companyId         String?            @db.Uuid
-  company           Company?           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  lastLoginAt       DateTime?          @db.Timestamptz
-  sessions          Session[]
+  companyId            String?               @db.Uuid
+  company              Company?              @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  lastLoginAt          DateTime?             @db.Timestamptz
+  sessions             Session[]
   /// null = email not verified yet
-  emailVerifiedAt   DateTime?          @db.Timestamptz
-  verificationCodes VerificationCode[]
-  createdAt         DateTime           @default(now()) @db.Timestamptz
-  updatedAt         DateTime           @updatedAt @db.Timestamptz
-  deletedAt         DateTime?          @db.Timestamptz
+  emailVerifiedAt      DateTime?             @db.Timestamptz
+  verificationCodes    VerificationCode[]
+  companyStatusChanges CompanyStatusChange[]
+  createdAt            DateTime              @default(now()) @db.Timestamptz
+  updatedAt            DateTime              @updatedAt @db.Timestamptz
+  deletedAt            DateTime?             @db.Timestamptz
 
   @@index([companyId])
   @@map("users")
@@ -116,7 +123,7 @@ model Package {
   @@map("packages")
 }
 
-/// One-time codes sent by email. Only SHA-256(code) is stored.
+/// One-time codes and invitation links sent by email. Only SHA-256(code) is stored.
 model VerificationCode {
   id        String              @id @default(uuid()) @db.Uuid
   userId    String              @db.Uuid
@@ -131,6 +138,22 @@ model VerificationCode {
 
   @@index([userId, purpose])
   @@map("verification_codes")
+}
+
+/// One row per company status change: who did it, when and why.
+model CompanyStatusChange {
+  id          String        @id @default(uuid()) @db.Uuid
+  companyId   String        @db.Uuid
+  company     Company       @relation(fields: [companyId], references: [id])
+  fromStatus  CompanyStatus
+  toStatus    CompanyStatus
+  reason      String?
+  changedById String        @db.Uuid
+  changedBy   User          @relation(fields: [changedById], references: [id])
+  createdAt   DateTime      @default(now()) @db.Timestamptz
+
+  @@index([companyId, createdAt])
+  @@map("company_status_changes")
 }
 
 /// A package bought by a company. Active = isCurrent && now < endsAt.

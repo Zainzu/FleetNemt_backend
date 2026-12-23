@@ -1,11 +1,4 @@
-/** Names come from user input, so escape them before putting them in HTML. */
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
+import { escapeHtml } from './escape-html';
 
 export function driverWelcomeTemplate(
   firstName: string,

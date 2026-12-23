@@ -25,7 +25,13 @@ export class CompanyPackagesController {
 
   @Get('current')
   current(@CurrentUser() user: AuthUser) {
-    return this.companyPackages.getCurrent(user.companyId!); 
+    return this.companyPackages.getCurrent(user.companyId!);
+  }
+
+  /** Active drivers, to compare with the limits of the packages on sale. */
+  @Get('driver-usage')
+  driverUsage(@CurrentUser() user: AuthUser) {
+    return this.companyPackages.getDriverUsage(user.companyId!);
   }
 
   @Get()

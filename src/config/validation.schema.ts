@@ -11,6 +11,8 @@ export const validationSchema = Joi.object({
 
   CORS_ORIGINS: Joi.string().default('http://localhost:5173'), // comma-separated
 
+  DASHBOARD_URL: Joi.string().uri(), // default: the first CORS origin
+
   DATABASE_URL: Joi.string().required(),
 
   JWT_ACCESS_SECRET: Joi.string().min(32).required(),

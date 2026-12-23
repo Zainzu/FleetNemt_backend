@@ -43,23 +43,43 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     // Read role/company/status fresh, so blocking or role changes apply immediately.
-    const user = await this.prisma.client.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        role: true,
-        companyId: true,
-        status: true,
-        deletedAt: true,
-        company: { select: { status: true, deletedAt: true } },
-      },
-    });
+    const [user, signedOut] = await Promise.all([
+      this.prisma.client.user.findUnique({
+        where: { id: payload.sub },
+        select: {
+          id: true,
+          role: true,
+          companyId: true,
+          status: true,
+          deletedAt: true,
+          company: { select: { status: true, deletedAt: true } },
+        },
+      }),
+      this.isSignedOut(payload),
+    ]);
     if (!user) throw new UnauthorizedException(AUTH_ERRORS.ACCOUNT_NOT_FOUND);
 
     const reason = inactiveReason(user);
     if (reason) throw new UnauthorizedException(reason);
 
-    req.user = { id: user.id, role: user.role, companyId: user.companyId };
+    if (signedOut) throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+
+    req.user = {
+      id: user.id,
+      role: user.role,
+      companyId: user.companyId,
+      sessionId: payload.sid,
+    };
     return true;
+  }
+
+  /** So signing out a device works at once, not when its access token expires. */
+  private async isSignedOut({ sub, sid }: JwtPayload): Promise<boolean> {
+    if (!sid) return false;
+    const session = await this.prisma.client.session.findUnique({
+      where: { id: sid },
+      select: { userId: true, revokedAt: true },
+    });
+    return !session || session.userId !== sub || session.revokedAt !== null;
   }
 }

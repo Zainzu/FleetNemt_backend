@@ -11,6 +11,7 @@ import { inactiveReason } from './account-status';
 import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
 import { CLIENT_ROLES } from './client-policy';
 import { LoginDto } from './dto/login.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { EmailVerificationService } from './email-verification.service';
 import { PROFILE_SELECT, UserProfile } from './selects/profile.select';
 import { AuthUser } from './types/auth-user';
@@ -93,6 +94,14 @@ export class AuthService {
       user.companyId ? this.companyPackages.getCurrent(user.companyId) : null,
     ]);
     return { ...profile, currentPackage };
+  }
+
+  async updateMe(user: AuthUser, { phone, ...names }: UpdateProfileDto) {
+    await this.prisma.client.user.update({
+      where: { id: user.id },
+      data: { ...names, phone: phone === '' ? null : phone },
+    });
+    return this.getMe(user);
   }
 
   async getProfile(userId: string): Promise<UserProfile> {

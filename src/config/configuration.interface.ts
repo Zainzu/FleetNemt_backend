@@ -4,6 +4,7 @@ export interface AppConfiguration {
     port: number;
     environment: string;
     corsOrigins: string[];
+    dashboardUrl: string;
   };
   database: {
     url: string;

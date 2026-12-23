@@ -8,6 +8,14 @@ const configuration = (): AppConfiguration => ({
     corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
       .split(',')
       .map((origin) => origin.trim()),
+    // Used in emailed links. Falls back to the first allowed origin.
+    dashboardUrl: (
+      process.env.DASHBOARD_URL ??
+      process.env.CORS_ORIGINS?.split(',')[0] ??
+      'http://localhost:5173'
+    )
+      .trim()
+      .replace(/\/+$/, ''),
   },
 
   database: {

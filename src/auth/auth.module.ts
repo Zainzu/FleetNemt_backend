@@ -7,6 +7,10 @@ import { CompanyPackagesModule } from '../company-packages/company-packages.modu
 import { AppConfiguration } from '../config/configuration.interface';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { EmailedLinkService } from './emailed-link.service';
+import { InvitationService } from './invitation.service';
+import { PasswordController } from './password.controller';
+import { PasswordService } from './password.service';
 import { RefreshCookieService } from './refresh-cookie.service';
 import { RegistrationController } from './registration.controller';
 import { RegistrationService } from './registration.service';
@@ -30,7 +34,7 @@ import { RolesGuard } from './guards/roles.guard';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 60 }]),
     CompanyPackagesModule,
   ],
-  controllers: [AuthController, RegistrationController],
+  controllers: [AuthController, RegistrationController, PasswordController],
   providers: [
     AuthService,
     SessionService,
@@ -38,10 +42,16 @@ import { RolesGuard } from './guards/roles.guard';
     VerificationCodeService,
     EmailVerificationService,
     RegistrationService,
+    EmailedLinkService,
+    InvitationService,
+    PasswordService,
     // Order matters: authenticate first, then check roles.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],
-  exports: [SessionService], // UsersModule will call revokeAll() when blocking a user
+  exports: [
+    SessionService, // DriversModule calls revokeAll() when blocking a driver
+    InvitationService,
+  ],
 })
 export class AuthModule {}

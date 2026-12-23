@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Patch,
   Post,
   Req,
   Res,
@@ -13,13 +14,15 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
-import { ClientType } from '../generated/prisma/client';
+import { ClientType, UserRole } from '../generated/prisma/client';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
+import { Roles } from './decorators/roles.decorator';
 import { ReqMeta } from './decorators/req-meta.decorator';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { RefreshCookieService } from './refresh-cookie.service';
 import type { AuthUser } from './types/auth-user';
 import type { IssuedTokens } from './types/issued-tokens';
@@ -103,6 +106,15 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.getMe(user);
+  }
+
+  /** Own name and phone. Not for drivers: their company manages those. */
+  @ApiBearerAuth()
+  @Roles(UserRole.SUPER_ADMIN, UserRole.COMPANY_ADMIN)
+  @Patch('me')
+  @ResponseMessage('Profile updated')
+  updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
+    return this.auth.updateMe(user, dto);
   }
 
   /** WEB: refresh token goes into the httpOnly cookie. MOBILE: into the body. */

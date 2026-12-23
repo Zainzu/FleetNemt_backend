@@ -11,12 +11,19 @@ export const AUTH_ERRORS = {
   ACCOUNT_NOT_FOUND: 'Account not found',
   ACCOUNT_BLOCKED: 'Your account is blocked',
   COMPANY_SUSPENDED: 'Your company account is suspended',
+  COMPANY_DEACTIVATED: 'Your company account is deactivated',
   FORBIDDEN_ROLE: 'You do not have permission for this action',
   EMAIL_TAKEN: 'An account with this email already exists',
   EMAIL_NOT_VERIFIED:
     "Your email is not verified. We've sent a verification code to your email.",
   INVALID_CODE: 'Invalid or expired verification code',
   EMAIL_ALREADY_VERIFIED: 'This email is already verified. Please log in.',
+  INVALID_INVITATION:
+    'This invitation link is invalid or has expired. Ask for a new one.',
+  INVALID_RESET_LINK:
+    'This password reset link is invalid or has expired. Request a new one.',
+  WRONG_PASSWORD: 'Your current password is incorrect',
+  SAME_PASSWORD: 'Your new password must be different from the current one',
 } as const;
 
 /** Machine-readable codes the frontend can branch on (sent as `errorCode`). */
@@ -28,5 +35,12 @@ export const AUTH_ERROR_CODES = {
 export const VERIFICATION_CODE = {
   TTL_MINUTES: 10,
   MAX_ATTEMPTS: 5,
+  RESEND_COOLDOWN_SECONDS: 60,
+} as const;
+
+export const INVITATION_TTL_HOURS = 72;
+
+export const PASSWORD_RESET = {
+  TTL_HOURS: 1,
   RESEND_COOLDOWN_SECONDS: 60,
 } as const;

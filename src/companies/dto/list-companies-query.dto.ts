@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
 import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
+import { Trim } from '../../common/transformers/trim.transform';
 import { CompanyStatus } from '../../generated/prisma/client';
 import { PackageState } from '../types/package-state';
 
@@ -10,9 +10,7 @@ export class ListCompaniesQueryDto extends PaginationQueryDto {
     description: 'Matches company name, or admin name / email',
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim() : value,
-  )
+  @Trim()
   @IsString()
   @MaxLength(100)
   search?: string;

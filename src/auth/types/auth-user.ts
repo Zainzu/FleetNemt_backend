@@ -5,6 +5,7 @@ export interface AuthUser {
   id: string;
   role: UserRole;
   companyId: string | null;
+  sessionId?: string;
 }
 
 declare module 'express-serve-static-core' {

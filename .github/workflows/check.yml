@@ -1,0 +1,58 @@
+# Checks every push and pull request. A push to main is deployed only if everything passes.
+# To deploy from here, turn off Auto Deploy in Coolify and add two repository secrets:
+# COOLIFY_WEBHOOK (the app's deploy webhook URL) and COOLIFY_TOKEN (an API token that can deploy).
+name: Check and deploy
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres: # a throwaway database for the API tests
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npm run prisma:deploy
+      - run: npm run test:e2e
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: deploy
+    steps:
+      - name: Ask Coolify to deploy
+        env:
+          WEBHOOK: ${{ secrets.COOLIFY_WEBHOOK }}
+          TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          if [ -z "$WEBHOOK" ] || [ -z "$TOKEN" ]; then
+            echo "::warning::Not deployed: add the COOLIFY_WEBHOOK and COOLIFY_TOKEN secrets."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 60 --request POST "$WEBHOOK" --header "Authorization: Bearer $TOKEN"

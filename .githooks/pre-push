@@ -1,0 +1,7 @@
+#!/bin/sh
+# Runs before every push and stops it if the code has type or lint errors.
+# Turned on by "npm install" (the "prepare" script in package.json).
+npm run check || {
+  echo "Push stopped: fix the errors above, then push again." >&2
+  exit 1
+}

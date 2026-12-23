@@ -10,6 +10,7 @@ import { validationSchema } from './config/validation.schema';
 import { MailModule } from './mail/mail.module';
 import { PackagesModule } from './packages/packages.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { PrismaModule } from './prisma/prisma.module';
     CompanyPackagesModule,
     CompaniesModule,
     DriversModule,
+    UsersModule,
   ],
   controllers: [AppController],
 })
