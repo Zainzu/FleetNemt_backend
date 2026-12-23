@@ -37,14 +37,25 @@ export class CompaniesController {
   /** Creates a company and emails its admin a link to set their password. */
   @Post()
   @ResponseMessage('Company created')
-  create(@Body() dto: CreateCompanyDto) {
-    return this.companies.create(dto);
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateCompanyDto) {
+    return this.companies.create(dto, user.id);
   }
 
   /** List with company name, first admin, current package, package state and active drivers. */
   @Get()
   findAll(@Query() query: ListCompaniesQueryDto) {
     return this.companies.findAll(query);
+  }
+
+  /**
+   * A company admin edits their own company. The id comes from the logged-in user, never from the
+   * request. Must stay above the ':id' routes, or "mine" would be read as an id.
+   */
+  @Patch('mine')
+  @Roles(UserRole.COMPANY_ADMIN)
+  @ResponseMessage('Company updated')
+  updateMine(@CurrentUser() user: AuthUser, @Body() dto: UpdateCompanyDto) {
+    return this.companies.update(user.companyId!, dto, user.id);
   }
 
   /** Company details, its admins and its current package. */
@@ -70,7 +81,7 @@ export class CompaniesController {
     @CurrentUser() user: AuthUser,
     @Body() dto: PurchasePackageDto,
   ) {
-    return this.companyPackages.purchase(id, dto.packageId, user.id);
+    return this.companyPackages.purchase(id, dto.packageId, user);
   }
 
   /** Extend, pause, resume or cancel the company's current package. */
@@ -113,9 +124,10 @@ export class CompaniesController {
   @ResponseMessage('Company updated')
   update(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
     @Body() dto: UpdateCompanyDto,
   ) {
-    return this.companies.update(id, dto);
+    return this.companies.update(id, dto, user.id);
   }
 
   /** Suspend, deactivate or reactivate (ACTIVE) a company. */

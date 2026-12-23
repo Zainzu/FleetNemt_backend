@@ -1,0 +1,81 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
+import type { AuthUser } from '../auth/types/auth-user';
+import { ResponseMessage } from '../common/decorators/response-message.decorator';
+import { ActivePackageGuard } from '../company-packages/guards/active-package.guard';
+import { UserRole } from '../generated/prisma/client';
+import { AssignDriverDto } from './dto/assign-driver.dto';
+import { ListVehiclesQueryDto } from './dto/list-vehicles-query.dto';
+import { SaveVehicleDto } from './dto/save-vehicle.dto';
+import { UpdateVehicleStatusDto } from './dto/update-vehicle-status.dto';
+import { VehiclesService } from './vehicles.service';
+
+/** A company admin manages their own company's vehicles, like DriversController. */
+@ApiTags('Vehicles')
+@ApiBearerAuth()
+@Roles(UserRole.COMPANY_ADMIN)
+@UseGuards(ActivePackageGuard)
+@Controller('vehicles')
+export class VehiclesController {
+  constructor(private readonly vehicles: VehiclesService) {}
+
+  @Post()
+  @ResponseMessage('Vehicle added')
+  create(@CurrentUser() user: AuthUser, @Body() dto: SaveVehicleDto) {
+    return this.vehicles.create(user.companyId!, dto, user.id);
+  }
+
+  @Get()
+  findAll(@CurrentUser() user: AuthUser, @Query() query: ListVehiclesQueryDto) {
+    return this.vehicles.findAll(user.companyId!, query);
+  }
+
+  /** For the dashboards. Super admins get the totals of all companies. */
+  @Get('counts')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.COMPANY_ADMIN)
+  counts(@CurrentUser() user: AuthUser) {
+    return this.vehicles.counts(user);
+  }
+
+  @Patch(':id')
+  @ResponseMessage('Vehicle updated')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveVehicleDto,
+  ) {
+    return this.vehicles.update(user.companyId!, id, dto, user.id);
+  }
+
+  @Patch(':id/status')
+  @ResponseMessage('Vehicle status updated')
+  updateStatus(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateVehicleStatusDto,
+  ) {
+    return this.vehicles.updateStatus(user.companyId!, id, dto.status, user.id);
+  }
+
+  @Patch(':id/driver')
+  @ResponseMessage('Vehicle assignment updated')
+  assignDriver(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AssignDriverDto,
+  ) {
+    return this.vehicles.assignDriver(user.companyId!, id, dto, user.id);
+  }
+}

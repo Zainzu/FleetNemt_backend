@@ -6,7 +6,13 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { ClientType, Prisma, UserRole } from '../generated/prisma/client';
+import { ActivityService } from '../activity/activity.service';
+import {
+  ActivityAction,
+  ClientType,
+  Prisma,
+  UserRole,
+} from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
 import { AuthService } from './auth.service';
@@ -28,27 +34,37 @@ export class RegistrationService {
     private readonly emailVerification: EmailVerificationService,
     private readonly sessions: SessionService,
     private readonly auth: AuthService,
+    private readonly activity: ActivityService,
   ) {}
 
-  /** Creates the company and its admin in one statement, then emails a code. */
+  /** Creates the company and its admin together, then emails a code. */
   async register(dto: RegisterDto): Promise<{ email: string }> {
+    const passwordHash = await hashPassword(dto.password);
     let userId: string;
     try {
-      const user = await this.prisma.client.user.create({
-        data: {
-          firstName: dto.firstName,
-          lastName: dto.lastName,
-          email: dto.email,
-          phone: dto.phone,
-          passwordHash: await hashPassword(dto.password),
-          role: UserRole.COMPANY_ADMIN,
-          company: {
-            create: { name: dto.companyName, address: dto.companyAddress },
+      userId = await this.prisma.client.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            email: dto.email,
+            phone: dto.phone,
+            passwordHash,
+            role: UserRole.COMPANY_ADMIN,
+            company: {
+              create: { name: dto.companyName, address: dto.companyAddress },
+            },
           },
-        },
-        select: { id: true },
+          select: { id: true, companyId: true },
+        });
+        await this.activity.record(tx, {
+          action: ActivityAction.COMPANY_ADDED,
+          actorId: user.id,
+          companyId: user.companyId,
+          targetName: dto.companyName,
+        });
+        return user.id;
       });
-      userId = user.id;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&

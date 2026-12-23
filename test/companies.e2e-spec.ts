@@ -116,6 +116,47 @@ describe('Companies (e2e)', () => {
     expect(missing.status).toBe(404);
   });
 
+  it('lets a company admin edit only their own company', async () => {
+    const id = await addCompany('Mine');
+    const other = await addCompany('Not mine');
+    const admin = await addUser('mine', UserRole.COMPANY_ADMIN, id);
+    const driver = await addUser('minedriver', UserRole.DRIVER, id);
+    await e2e.addSubscription(id); // so the driver is refused for the role
+    const patch = (body: object, token?: string) =>
+      call('patch', '/companies/mine', token, body);
+
+    const saved = await patch({ name: ' New name ' }, admin.token);
+    expect(saved.status).toBe(200);
+    expect(saved.data).toMatchObject({ id, name: 'New name' });
+    await patch({ address: '2 Side St' }, admin.token);
+    expect(
+      (await call('get', '/auth/me', admin.token)).data.company,
+    ).toMatchObject({ name: 'New name', address: '2 Side St' });
+
+    for (const body of [
+      {},
+      { name: ' ' },
+      { address: null },
+      { name: 'X', status: 'ACTIVE' },
+      { name: 'X', id: other },
+    ]) {
+      expect((await patch(body, admin.token)).status).toBe(400);
+    }
+    expect((await patch({ name: 'X' })).status).toBe(401);
+    expect((await patch({ name: 'X' }, driver.token)).status).toBe(403);
+    expect((await patch({ name: 'X' }, superAdmin.token)).status).toBe(403);
+
+    const untouched = await call(
+      'get',
+      `/companies/${other}`,
+      superAdmin.token,
+    );
+    expect(untouched.data).toMatchObject({
+      name: `Not mine ${e2e.run}`,
+      address: '1 Main St',
+    });
+  });
+
   it('changes status, blocks the users and records the history', async () => {
     const { companyId: id, token } = companyAdmin;
     const change = (status: string, reason?: string) =>

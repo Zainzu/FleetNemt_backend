@@ -20,7 +20,7 @@ export class CompanyPackagesController {
   @Post()
   @ResponseMessage('Package activated')
   purchase(@CurrentUser() user: AuthUser, @Body() dto: PurchasePackageDto) {
-    return this.companyPackages.purchase(user.companyId!, dto.packageId);
+    return this.companyPackages.purchase(user.companyId!, dto.packageId, user);
   }
 
   @Get('current')

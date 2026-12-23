@@ -11,7 +11,7 @@ export const PROFILE_SELECT = {
   status: true,
   companyId: true,
   lastLoginAt: true,
-  company: { select: { id: true, name: true, status: true } },
+  company: { select: { id: true, name: true, address: true, status: true } },
 } satisfies Prisma.UserSelect;
 
 export type UserProfile = Prisma.UserGetPayload<{

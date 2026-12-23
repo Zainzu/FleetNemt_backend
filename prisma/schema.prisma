@@ -46,6 +46,43 @@ enum PackageAction {
   CANCELLED
 }
 
+enum ActivityAction {
+  LOGGED_IN
+  DRIVER_ADDED
+  DRIVER_EDITED
+  DRIVER_ACTIVATED
+  DRIVER_DEACTIVATED
+  COMPANY_ADDED
+  COMPANY_EDITED
+  COMPANY_SUSPENDED
+  COMPANY_DEACTIVATED
+  COMPANY_REACTIVATED
+  PACKAGE_ADDED
+  PACKAGE_EDITED
+  PACKAGE_TURNED_ON
+  PACKAGE_TURNED_OFF
+  SUBSCRIPTION_STARTED
+  SUBSCRIPTION_EXTENDED
+  SUBSCRIPTION_PAUSED
+  SUBSCRIPTION_RESUMED
+  SUBSCRIPTION_CANCELLED
+  VEHICLE_ADDED
+  VEHICLE_EDITED
+  VEHICLE_ACTIVATED
+  VEHICLE_IN_MAINTENANCE
+  VEHICLE_DEACTIVATED
+  VEHICLE_ASSIGNED
+  VEHICLE_UNASSIGNED
+}
+
+enum VehicleStatus {
+  ACTIVE
+  /// Being repaired: keeps its driver, but can't be given a new one.
+  IN_MAINTENANCE
+  /// Out of use. Vehicles are never deleted.
+  INACTIVE
+}
+
 enum VerificationPurpose {
   EMAIL_VERIFICATION
   ACCOUNT_INVITATION
@@ -63,6 +100,8 @@ model Company {
   users           User[]
   companyPackages CompanyPackage[]
   statusChanges   CompanyStatusChange[]
+  vehicles        Vehicle[]
+  activityLogs    ActivityLog[]
   createdAt       DateTime              @default(now()) @db.Timestamptz
   updatedAt       DateTime              @updatedAt @db.Timestamptz
   deletedAt       DateTime?             @db.Timestamptz
@@ -90,6 +129,8 @@ model User {
   verificationCodes     VerificationCode[]
   companyStatusChanges  CompanyStatusChange[]
   companyPackageChanges CompanyPackageChange[]
+  vehicleAssignments    VehicleAssignment[]
+  activityLogs          ActivityLog[]
   createdAt             DateTime               @default(now()) @db.Timestamptz
   updatedAt             DateTime               @updatedAt @db.Timestamptz
   deletedAt             DateTime?              @db.Timestamptz
@@ -211,4 +252,57 @@ model CompanyPackageChange {
 
   @@index([companyPackageId])
   @@map("company_package_changes")
+}
+
+/// Who did what, when. Written in the same transaction as the action; never edited or deleted.
+model ActivityLog {
+  id         String         @id @default(uuid()) @db.Uuid
+  action     ActivityAction
+  actorId    String         @db.Uuid
+  actor      User           @relation(fields: [actorId], references: [id])
+  /// The company it concerns, which may see it. null = only super admins see it.
+  companyId  String?        @db.Uuid
+  company    Company?       @relation(fields: [companyId], references: [id])
+  /// Name of the driver, vehicle, company or package at that moment, so later renames don't change history.
+  targetName String?
+  detail     String?
+  createdAt  DateTime       @default(now()) @db.Timestamptz
+
+  @@index([companyId, createdAt])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+model Vehicle {
+  id          String              @id @default(uuid()) @db.Uuid
+  companyId   String              @db.Uuid
+  company     Company             @relation(fields: [companyId], references: [id])
+  /// Unique per company, ignoring case, spaces and dashes (unique index in the add_vehicles migration).
+  plateNumber String
+  make        String
+  model       String
+  year        Int
+  status      VehicleStatus       @default(ACTIVE)
+  assignments VehicleAssignment[]
+  createdAt   DateTime            @default(now()) @db.Timestamptz
+  updatedAt   DateTime            @updatedAt @db.Timestamptz
+
+  @@index([companyId])
+  @@map("vehicles")
+}
+
+/// Who drove which vehicle, and when. endedAt null = now: at most one per vehicle and one per
+/// driver (partial unique indexes in the add_vehicles migration).
+model VehicleAssignment {
+  id        String    @id @default(uuid()) @db.Uuid
+  vehicleId String    @db.Uuid
+  vehicle   Vehicle   @relation(fields: [vehicleId], references: [id])
+  driverId  String    @db.Uuid
+  driver    User      @relation(fields: [driverId], references: [id])
+  startedAt DateTime  @default(now()) @db.Timestamptz
+  endedAt   DateTime? @db.Timestamptz
+
+  @@index([vehicleId])
+  @@index([driverId])
+  @@map("vehicle_assignments")
 }

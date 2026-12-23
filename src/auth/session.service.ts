@@ -1,8 +1,13 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { ActivityService } from '../activity/activity.service';
 import { AppConfiguration } from '../config/configuration.interface';
-import { ClientType, Session } from '../generated/prisma/client';
+import {
+  ActivityAction,
+  ClientType,
+  Session,
+} from '../generated/prisma/client';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { COMPANY_ACCESS, inactiveReason } from './account-status';
@@ -32,23 +37,33 @@ export class SessionService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService<AppConfiguration, true>,
+    private readonly activity: ActivityService,
   ) {}
 
-  /** Starts a new session (one per device) and returns its first token pair. */
+  /** Starts a new session (one per device), logs it and returns its first token pair. */
   async create(
     userId: string,
     clientType: ClientType,
     meta: RequestMeta,
   ): Promise<IssuedTokens> {
     const secret = generateSecret();
-    const session = await this.prisma.client.session.create({
-      data: {
-        userId,
-        clientType,
-        tokenHash: hashSecret(secret),
-        expiresAt: this.refreshExpiry(clientType),
-        ...meta,
-      },
+    const session = await this.prisma.client.$transaction(async (tx) => {
+      const { user, ...created } = await tx.session.create({
+        data: {
+          userId,
+          clientType,
+          tokenHash: hashSecret(secret),
+          expiresAt: this.refreshExpiry(clientType),
+          ...meta,
+        },
+        include: { user: { select: { companyId: true } } },
+      });
+      await this.activity.record(tx, {
+        action: ActivityAction.LOGGED_IN,
+        actorId: userId,
+        companyId: user.companyId,
+      });
+      return created;
     });
     return this.issueTokens(session, secret);
   }

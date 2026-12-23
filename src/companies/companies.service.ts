@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ActivityService } from '../activity/activity.service';
 import { InvitationService } from '../auth/invitation.service';
 import { hashPassword } from '../auth/utils/password.util';
 import { generateSecret } from '../auth/utils/refresh-token.util';
@@ -17,6 +18,8 @@ import {
 } from '../company-packages/package-state';
 import { PackageState } from '../company-packages/types/package-state';
 import {
+  ActivityAction,
+  CompanyStatus,
   Prisma,
   UserRole,
   UserStatus,
@@ -77,34 +80,50 @@ const CURRENT_PACKAGE_SELECT = {
 } satisfies Prisma.CompanyPackageSelect;
 
 /** Super admin view of companies. */
+const STATUS_ACTIVITY: Record<CompanyStatus, ActivityAction> = {
+  ACTIVE: ActivityAction.COMPANY_REACTIVATED,
+  SUSPENDED: ActivityAction.COMPANY_SUSPENDED,
+  DEACTIVATED: ActivityAction.COMPANY_DEACTIVATED,
+};
+
 @Injectable()
 export class CompaniesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly companyPackages: CompanyPackagesService,
     private readonly invitations: InvitationService,
+    private readonly activity: ActivityService,
   ) {}
 
   /** The admin gets an unusable random password until they accept the invitation. */
-  async create(dto: CreateCompanyDto) {
+  async create(dto: CreateCompanyDto, actorId: string) {
     const passwordHash = await hashPassword(generateSecret());
-    const admin = await this.prisma.client.user
-      .create({
-        data: {
-          firstName: dto.adminFirstName,
-          lastName: dto.adminLastName,
-          email: dto.adminEmail,
-          phone: dto.adminPhone || null,
-          passwordHash,
-          role: UserRole.COMPANY_ADMIN,
-          company: { create: { name: dto.name, address: dto.address } },
-        },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          company: { select: { id: true, name: true } },
-        },
+    const admin = await this.prisma.client
+      .$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            firstName: dto.adminFirstName,
+            lastName: dto.adminLastName,
+            email: dto.adminEmail,
+            phone: dto.adminPhone || null,
+            passwordHash,
+            role: UserRole.COMPANY_ADMIN,
+            company: { create: { name: dto.name, address: dto.address } },
+          },
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            company: { select: { id: true, name: true } },
+          },
+        });
+        await this.activity.record(tx, {
+          action: ActivityAction.COMPANY_ADDED,
+          actorId,
+          companyId: created.company!.id,
+          targetName: created.company!.name,
+        });
+        return created;
       })
       .catch((error: unknown) => {
         if (
@@ -269,15 +288,24 @@ export class CompaniesService {
     return paginate(items, total, { page, limit });
   }
 
-  async update(id: string, dto: UpdateCompanyDto) {
+  async update(id: string, dto: UpdateCompanyDto, actorId: string) {
     if (dto.name === undefined && dto.address === undefined) {
       throw new BadRequestException(COMPANY_ERRORS.NOTHING_TO_UPDATE);
     }
     await this.assertExists(id);
-    return this.prisma.client.company.update({
-      where: { id },
-      data: { name: dto.name, address: dto.address },
-      select: { id: true, name: true, address: true, updatedAt: true },
+    return this.prisma.client.$transaction(async (tx) => {
+      const company = await tx.company.update({
+        where: { id },
+        data: { name: dto.name, address: dto.address },
+        select: { id: true, name: true, address: true, updatedAt: true },
+      });
+      await this.activity.record(tx, {
+        action: ActivityAction.COMPANY_EDITED,
+        actorId,
+        companyId: id,
+        targetName: company.name,
+      });
+      return company;
     });
   }
 
@@ -312,6 +340,12 @@ export class CompaniesService {
           reason: reason || null,
           changedById,
         },
+      });
+      await this.activity.record(tx, {
+        action: STATUS_ACTIVITY[status],
+        actorId: changedById,
+        companyId: id,
+        targetName: current.name,
       });
       return tx.company.update({ where: { id }, data: { status }, select });
     });

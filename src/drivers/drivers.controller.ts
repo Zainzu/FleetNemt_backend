@@ -37,7 +37,7 @@ export class DriversController {
   @Post()
   @ResponseMessage('Driver created')
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateDriverDto) {
-    return this.drivers.create(user.companyId!, dto);
+    return this.drivers.create(user.companyId!, dto, user.id);
   }
 
   @Get()
@@ -60,7 +60,7 @@ export class DriversController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateDriverDto,
   ) {
-    return this.drivers.update(user.companyId!, id, dto);
+    return this.drivers.update(user.companyId!, id, dto, user.id);
   }
 
   @Patch(':id/status')
@@ -70,6 +70,6 @@ export class DriversController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateDriverStatusDto,
   ) {
-    return this.drivers.updateStatus(user.companyId!, id, dto.status);
+    return this.drivers.updateStatus(user.companyId!, id, dto.status, user.id);
   }
 }

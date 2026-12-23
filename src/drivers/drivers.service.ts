@@ -5,20 +5,28 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ActivityService } from '../activity/activity.service';
 import { SessionService } from '../auth/session.service';
 import { hashPassword } from '../auth/utils/password.util';
 import { paginate } from '../common/responses/paginated.result';
-import { Prisma, UserRole, UserStatus } from '../generated/prisma/client';
+import {
+  ActivityAction,
+  Prisma,
+  UserRole,
+  UserStatus,
+} from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { packageStateWhere } from '../company-packages/package-state';
 import { PackageState } from '../company-packages/types/package-state';
+import { lockCompany } from '../prisma/lock-company';
 import { PrismaTx } from '../prisma/prisma-tx.type';
+import { CURRENT, endAssignments } from '../vehicles/assignments';
 import { DRIVER_ERROR_CODES, DRIVER_ERRORS } from './drivers.constants';
 import { CreateDriverDto } from './dto/create-driver.dto';
 import { ListDriversQueryDto } from './dto/list-drivers-query.dto';
 import { UpdateDriverDto } from './dto/update-driver.dto';
-import { DRIVER_SELECT } from './selects/driver.select';
+import { DRIVER_SELECT, toDriver } from './selects/driver.select';
 import { generateTempPassword } from './utils/temp-password.util';
 
 /**
@@ -33,10 +41,11 @@ export class DriversService {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly sessions: SessionService,
+    private readonly activity: ActivityService,
   ) {}
 
   /** Creates an active, already-verified driver and emails them a temporary password. */
-  async create(companyId: string, dto: CreateDriverDto) {
+  async create(companyId: string, dto: CreateDriverDto, actorId: string) {
     const tempPassword = generateTempPassword();
     const passwordHash = await hashPassword(tempPassword);
 
@@ -44,6 +53,7 @@ export class DriversService {
       companyId,
       dto,
       passwordHash,
+      actorId,
     );
     const welcomeEmailSent = await this.mail
       .sendDriverWelcome(
@@ -90,7 +100,7 @@ export class DriversService {
       }),
       this.prisma.client.user.count({ where }),
     ]);
-    return paginate(items, total, { page, limit });
+    return paginate(items.map(toDriver), total, { page, limit });
   }
 
   async findOne(companyId: string, id: string) {
@@ -99,15 +109,29 @@ export class DriversService {
       select: DRIVER_SELECT,
     });
     if (!driver) throw new NotFoundException(DRIVER_ERRORS.NOT_FOUND);
-    return driver;
+    return toDriver(driver);
   }
 
-  async update(companyId: string, id: string, dto: UpdateDriverDto) {
+  async update(
+    companyId: string,
+    id: string,
+    dto: UpdateDriverDto,
+    actorId: string,
+  ) {
     try {
-      return await this.prisma.client.user.update({
-        where: { id, companyId, role: UserRole.DRIVER }, // only this company's driver
-        data: dto,
-        select: DRIVER_SELECT,
+      return await this.prisma.client.$transaction(async (tx) => {
+        const driver = await tx.user.update({
+          where: { id, companyId, role: UserRole.DRIVER }, // only this company's driver
+          data: dto,
+          select: DRIVER_SELECT,
+        });
+        await this.activity.record(tx, {
+          action: ActivityAction.DRIVER_EDITED,
+          actorId,
+          companyId,
+          targetName: `${driver.firstName} ${driver.lastName}`,
+        });
+        return toDriver(driver);
       });
     } catch (error) {
       // P2025: no matching row (unknown id, other company's driver, or not a driver)
@@ -123,13 +147,26 @@ export class DriversService {
 
   /**
    * Activates or deactivates a driver. Activating needs a free seat in the package.
-   * Deactivating ends the driver's sessions, so a reactivated driver has to log in again.
+   * Deactivating ends the driver's sessions, so a reactivated driver has to log in again, and
+   * frees their vehicle.
    */
-  async updateStatus(companyId: string, id: string, status: UserStatus) {
+  async updateStatus(
+    companyId: string,
+    id: string,
+    status: UserStatus,
+    actorId: string,
+  ) {
     const driver = await this.prisma.client.$transaction(async (tx) => {
+      await lockCompany(tx, companyId);
       const current = await tx.user.findFirst({
         where: { id, companyId, role: UserRole.DRIVER },
-        select: { status: true },
+        select: {
+          status: true,
+          vehicleAssignments: {
+            where: CURRENT,
+            select: { vehicle: { select: { plateNumber: true } } },
+          },
+        },
       });
       if (!current) throw new NotFoundException(DRIVER_ERRORS.NOT_FOUND);
 
@@ -139,11 +176,27 @@ export class DriversService {
       ) {
         await this.assertSeatAvailable(tx, companyId);
       }
-      return tx.user.update({
+      const freed =
+        status === UserStatus.BLOCKED && current.vehicleAssignments[0]?.vehicle;
+      if (freed) await endAssignments(tx, { driverId: id });
+      const updated = await tx.user.update({
         where: { id, companyId, role: UserRole.DRIVER },
         data: { status },
         select: DRIVER_SELECT,
       });
+      if (current.status !== status) {
+        await this.activity.record(tx, {
+          action:
+            status === UserStatus.ACTIVE
+              ? ActivityAction.DRIVER_ACTIVATED
+              : ActivityAction.DRIVER_DEACTIVATED,
+          actorId,
+          companyId,
+          targetName: `${updated.firstName} ${updated.lastName}`,
+          detail: freed ? `${freed.plateNumber} unassigned` : null,
+        });
+      }
+      return toDriver(updated);
     });
 
     if (status === UserStatus.BLOCKED) await this.sessions.revokeAll(id);
@@ -155,11 +208,12 @@ export class DriversService {
     companyId: string,
     dto: CreateDriverDto,
     passwordHash: string,
+    actorId: string,
   ) {
     try {
       return await this.prisma.client.$transaction(async (tx) => {
         await this.assertSeatAvailable(tx, companyId);
-        return tx.user.create({
+        const driver = await tx.user.create({
           data: {
             ...dto,
             role: UserRole.DRIVER,
@@ -169,6 +223,13 @@ export class DriversService {
           },
           select: { ...DRIVER_SELECT, company: { select: { name: true } } },
         });
+        await this.activity.record(tx, {
+          action: ActivityAction.DRIVER_ADDED,
+          actorId,
+          companyId,
+          targetName: `${driver.firstName} ${driver.lastName}`,
+        });
+        return toDriver(driver);
       });
     } catch (error) {
       if (
@@ -189,7 +250,7 @@ export class DriversService {
     tx: PrismaTx,
     companyId: string,
   ): Promise<void> {
-    await tx.$executeRaw`SELECT 1 FROM companies WHERE id = ${companyId}::uuid FOR UPDATE`;
+    await lockCompany(tx, companyId);
 
     const pkg = await tx.companyPackage.findFirst({
       where: { companyId, ...packageStateWhere(PackageState.ACTIVE) },

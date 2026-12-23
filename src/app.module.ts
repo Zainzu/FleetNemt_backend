@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ActivityModule } from './activity/activity.module';
 import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { CompaniesModule } from './companies/companies.module';
@@ -11,6 +12,7 @@ import { MailModule } from './mail/mail.module';
 import { PackagesModule } from './packages/packages.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsersModule } from './users/users.module';
+import { VehiclesModule } from './vehicles/vehicles.module';
 
 @Module({
   imports: [
@@ -22,12 +24,14 @@ import { UsersModule } from './users/users.module';
     }),
     PrismaModule,
     MailModule,
+    ActivityModule,
     AuthModule,
     PackagesModule,
     CompanyPackagesModule,
     CompaniesModule,
     DriversModule,
     UsersModule,
+    VehiclesModule,
   ],
   controllers: [AppController],
 })
