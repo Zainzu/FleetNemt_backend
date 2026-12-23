@@ -39,13 +39,15 @@ describe('Accounts (e2e)', () => {
     });
     return { id, token, companyId: companyId!, email: e2e.email(name), role };
   };
+  const PORTAL = {
+    SUPER_ADMIN: 'admin',
+    COMPANY_ADMIN: 'web',
+    DRIVER: 'mobile',
+  };
+  const loginAt = (portal: string, email: string, password: string) =>
+    e2e.call('post', `/auth/${portal}/login`, undefined, { email, password });
   const login = (user: { email: string; role: UserRole }, password: string) =>
-    e2e.call(
-      'post',
-      `/auth/${user.role === UserRole.DRIVER ? 'mobile' : 'web'}/login`,
-      undefined,
-      { email: user.email, password },
-    );
+    loginAt(PORTAL[user.role], user.email, password);
   const loginToken = async (user: { email: string; role: UserRole }) =>
     (await login(user, OLD)).data.accessToken as string;
   const forgot = (email: string) =>
@@ -188,6 +190,23 @@ describe('Accounts (e2e)', () => {
     const edit = await e2e.call('patch', '/auth/me', token, { firstName: 'X' });
     expect(edit.status).toBe(403);
   });
+
+  it.each([UserRole.SUPER_ADMIN, UserRole.COMPANY_ADMIN, UserRole.DRIVER])(
+    'lets a %s in only through their own login page',
+    async (role) => {
+      const user = await setup(role);
+      for (const portal of Object.values(PORTAL)) {
+        const res = await loginAt(portal, user.email, OLD);
+        if (portal === PORTAL[role]) expect(res.status).toBe(200);
+        // The same answer as a wrong password, so it doesn't reveal the account.
+        else
+          expect(res).toMatchObject({
+            status: 401,
+            message: 'Invalid email or password',
+          });
+      }
+    },
+  );
 
   it('ends the access token on logout, and still accepts tokens without a session id', async () => {
     const driver = await setup(UserRole.DRIVER);

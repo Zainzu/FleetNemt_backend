@@ -19,7 +19,7 @@ describe('Login limit behind a proxy (e2e)', () => {
         .send({ email: e2e.email('nobody'), password: 'Wrong-pass-1' })
     ).status;
 
-  it.each(['web/login', 'mobile/login'])(
+  it.each(['web/login', 'admin/login', 'mobile/login'])(
     'counts each client separately on %s',
     async (path) => {
       for (let i = 0; i < 5; i++) {

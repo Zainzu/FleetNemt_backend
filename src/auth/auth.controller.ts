@@ -36,7 +36,7 @@ export class AuthController {
     private readonly cookie: RefreshCookieService,
   ) {}
 
-  /** Dashboard login: super admins and company admins only. */
+  /** Dashboard login: company admins only. */
   @Public()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 attempts / minute / IP
@@ -48,7 +48,23 @@ export class AuthController {
     @ReqMeta() meta: RequestMeta,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { tokens, user } = await this.auth.login(dto, ClientType.WEB, meta);
+    const { tokens, user } = await this.auth.login(dto, 'COMPANY', meta);
+    return { ...this.sendTokens(res, tokens), user };
+  }
+
+  /** Super admin login: a separate page (/admin), not linked from the company one. */
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 attempts / minute / IP
+  @Post('admin/login')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Logged in')
+  async adminLogin(
+    @Body() dto: LoginDto,
+    @ReqMeta() meta: RequestMeta,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { tokens, user } = await this.auth.login(dto, 'ADMIN', meta);
     return { ...this.sendTokens(res, tokens), user };
   }
 
@@ -64,11 +80,7 @@ export class AuthController {
     @ReqMeta() meta: RequestMeta,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { tokens, user } = await this.auth.login(
-      dto,
-      ClientType.MOBILE,
-      meta,
-    );
+    const { tokens, user } = await this.auth.login(dto, 'DRIVER_APP', meta);
     return { ...this.sendTokens(res, tokens), user };
   }
 

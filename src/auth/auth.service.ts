@@ -5,11 +5,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { CompanyPackagesService } from '../company-packages/company-packages.service';
-import { ClientType } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { COMPANY_ACCESS, inactiveReason } from './account-status';
 import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
-import { CLIENT_ROLES } from './client-policy';
+import { LOGIN_PORTALS, LoginPortal } from './client-policy';
 import { LoginDto } from './dto/login.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { EmailVerificationService } from './email-verification.service';
@@ -34,11 +33,12 @@ export class AuthService {
 
   async login(
     dto: LoginDto,
-    clientType: ClientType,
+    portal: LoginPortal,
     meta: RequestMeta,
   ): Promise<LoginResult> {
+    const { clientType, role } = LOGIN_PORTALS[portal];
     const user = await this.prisma.client.user.findFirst({
-      where: { email: dto.email, role: { in: CLIENT_ROLES[clientType] } },
+      where: { email: dto.email, role },
       include: { company: COMPANY_ACCESS },
     });
 
