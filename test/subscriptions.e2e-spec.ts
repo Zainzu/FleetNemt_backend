@@ -166,7 +166,7 @@ describe('Subscriptions managed by super admins (e2e)', () => {
   it('cancels at once and for good, until the company gets a new package', async () => {
     const c = await setup();
     expect((await c.act('CANCELLED')).data.state).toBe('CANCELLED');
-    expect(await c.get('/drivers', c.admin.token)).toBe(403);
+    expect(await c.get('/vehicles', c.admin.token)).toBe(403);
     expect(await c.get('/auth/me', c.driver.token)).toBe(401);
     for (const action of ['RESUMED', 'PAUSED', 'CANCELLED'])
       expect((await c.act(action)).status).toBe(409);
@@ -191,7 +191,15 @@ describe('Subscriptions managed by super admins (e2e)', () => {
     expect((await c.current()).maxDrivers).toBe(5);
 
     await c.act('CANCELLED');
-    expect((await c.activate(small)).data.deactivatedDrivers).toBe(1);
+    expect((await c.activate(small)).status).toBe(409); // still nobody picked for them
+    const freed = await e2e.call(
+      'patch',
+      `/drivers/${c.driver.id}/status`,
+      c.admin.token,
+      { status: 'BLOCKED' },
+    );
+    expect(freed.status).toBe(200);
+    expect((await c.activate(small)).status).toBe(201);
     const active = await e2e.prisma.client.user.count({
       where: {
         companyId: c.id,

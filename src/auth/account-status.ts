@@ -48,3 +48,9 @@ export function inactiveReason(user: AccountState): string | null {
   }
   return null;
 }
+
+/** Whether this login may not be used because a super admin skipped, or predates, the MFA step. */
+export const needsMfa = (
+  user: { role: UserRole },
+  session: { mfaVerifiedAt: Date | null },
+): boolean => user.role === UserRole.SUPER_ADMIN && !session.mfaVerifiedAt;

@@ -14,6 +14,9 @@ export interface AppConfiguration {
     accessTtlSeconds: number;
     refreshTtlWebDays: number;
     refreshTtlMobileDays: number;
+    impersonationTtlMinutes: number;
+    /** 32 bytes as 64 hex characters. */
+    mfaEncryptionKey: string;
   };
   mail: {
     host: string;

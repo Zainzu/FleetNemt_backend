@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { AuthUser } from '../auth/types/auth-user';
+import { requestContext } from '../common/request-context';
 import { paginate } from '../common/responses/paginated.result';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { PrismaTx } from '../prisma/prisma-tx.type';
@@ -7,10 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { actionsOf } from './activity-type';
 import { ListActivityQueryDto } from './dto/list-activity-query.dto';
 
-type ActivityEntry = Omit<
-  Prisma.ActivityLogUncheckedCreateInput,
-  'id' | 'createdAt'
->;
+type ActivityEntry = Omit<Prisma.ActivityLogUncheckedCreateInput, 'id'>;
 
 /** What companies see instead of the name of a super admin. */
 const STAFF_NAME = 'FleetNemt';
@@ -21,7 +19,11 @@ export class ActivityService {
 
   /** Takes the transaction of the action itself, so neither is ever saved without the other. */
   async record(tx: PrismaTx, ...entries: ActivityEntry[]): Promise<void> {
-    await tx.activityLog.createMany({ data: entries });
+    // Here, so no action can forget to say it was done while impersonating.
+    const impersonationId = requestContext.getStore()?.impersonationId;
+    await tx.activityLog.createMany({
+      data: entries.map((entry) => ({ impersonationId, ...entry })),
+    });
   }
 
   /** Newest first. A company admin only gets their own company's activity. */
@@ -42,14 +44,16 @@ export class ActivityService {
           targetName: true,
           detail: true,
           createdAt: true,
+          impersonationId: true,
           actor: { select: { firstName: true, lastName: true, role: true } },
           company: { select: { id: true, name: true } },
         },
       }),
       this.prisma.client.activityLog.count({ where }),
     ]);
-    const items = rows.map(({ actor, ...row }) => ({
+    const items = rows.map(({ actor, impersonationId, ...row }) => ({
       ...row,
+      ...(isStaff && { impersonated: impersonationId !== null }),
       actor: {
         name:
           actor.role === UserRole.SUPER_ADMIN && !isStaff

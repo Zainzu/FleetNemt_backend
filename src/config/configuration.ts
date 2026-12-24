@@ -30,6 +30,11 @@ const configuration = (): AppConfiguration => ({
       process.env.REFRESH_TTL_MOBILE_DAYS ?? '30',
       10,
     ),
+    impersonationTtlMinutes: parseInt(
+      process.env.IMPERSONATION_TTL_MINUTES ?? '30',
+      10,
+    ),
+    mfaEncryptionKey: process.env.MFA_ENCRYPTION_KEY!,
   },
 
   mail: {

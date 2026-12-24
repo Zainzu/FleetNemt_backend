@@ -47,7 +47,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
    *  - a string:  throw new HttpException('text', status)
    *  - an object: { message, error, statusCode }  (Nest's default, and ValidationPipe's)
    */
-  private extractMessage(exception: HttpException): string | string[] {
+  protected extractMessage(exception: HttpException): string | string[] {
     const body = exception.getResponse();
     if (typeof body === 'string') return body;
 
@@ -56,7 +56,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 
   /** Set when thrown as: new ForbiddenException({ message, errorCode }) */
-  private extractErrorCode(exception: HttpException): string | undefined {
+  protected extractErrorCode(exception: HttpException): string | undefined {
     const body = exception.getResponse();
     if (typeof body === 'string') return undefined;
     return (body as { errorCode?: string }).errorCode;

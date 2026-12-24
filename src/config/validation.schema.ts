@@ -19,6 +19,11 @@ export const validationSchema = Joi.object({
   JWT_ACCESS_TTL_SECONDS: Joi.number().integer().positive().default(900),
   REFRESH_TTL_WEB_DAYS: Joi.number().integer().positive().default(7),
   REFRESH_TTL_MOBILE_DAYS: Joi.number().integer().positive().default(30),
+  IMPERSONATION_TTL_MINUTES: Joi.number().integer().min(5).max(120).default(30),
+
+  // Encrypts the super admins' authenticator secrets. Without the same key they must set up MFA again.
+  // Make one: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+  MFA_ENCRYPTION_KEY: Joi.string().hex().length(64).required(),
 
   MAIL_HOST: Joi.string().default('smtp.gmail.com'),
   MAIL_PORT: Joi.number().integer().default(465),

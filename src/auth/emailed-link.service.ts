@@ -12,7 +12,8 @@ import {
 } from './utils/refresh-token.util';
 
 /**
- * One-time tokens sent in emailed links: invitations and password resets.
+ * One-time tokens sent in emailed links: invitations and password resets. Also the pass a super admin
+ * holds between the two steps of logging in, which isn't emailed.
  * A token is "<code row id>.<secret>", the same shape as a refresh token.
  */
 @Injectable()

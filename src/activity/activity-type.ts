@@ -8,6 +8,8 @@ export enum ActivityType {
   COMPANY = 'COMPANY',
   PACKAGE = 'PACKAGE',
   SUBSCRIPTION = 'SUBSCRIPTION',
+  SUPPORT = 'SUPPORT',
+  MFA = 'MFA',
 }
 
 /** Actions are named after their group (DRIVER_ADDED), except logging in. */

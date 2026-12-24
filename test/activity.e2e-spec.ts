@@ -182,10 +182,12 @@ describe('Activity log (e2e)', () => {
     expect(seen[0].actor.name).toBe('Bossman Test');
   });
 
-  it('records the packages a company picks and the drivers that no longer fit', async () => {
+  it('records the packages a company picks and the drivers it deactivated to fit', async () => {
     const { n, companyId, admin } = await setup();
+    const ids: string[] = [];
     for (const i of [1, 2, 3]) {
-      await e2e.addUser(`fit${n}-${i}`, UserRole.DRIVER, companyId);
+      const name = `fit${n}-${i}`;
+      ids.push((await e2e.addUser(name, UserRole.DRIVER, companyId)).id);
     }
     await e2e.prisma.client.companyPackage.updateMany({
       where: { companyId },
@@ -197,10 +199,18 @@ describe('Activity log (e2e)', () => {
       durationDays: 30,
       priceCents: 100,
     });
-    const bought = await e2e.call('post', '/company-packages', admin.token, {
-      packageId: small.data.id,
-    });
-    expect(bought.status).toBe(201);
+    const buy = () =>
+      e2e.call('post', '/company-packages', admin.token, {
+        packageId: small.data.id,
+      });
+    expect((await buy()).status).toBe(409);
+    expect(await read(admin.token)).toEqual([]); // refused: nothing happened
+    for (const id of ids.slice(1)) {
+      await e2e.call('patch', `/drivers/${id}/status`, admin.token, {
+        status: 'BLOCKED',
+      });
+    }
+    expect((await buy()).status).toBe(201);
 
     const log = await read(admin.token);
     expect(log.map(({ action }) => action).sort()).toEqual([

@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { CompanyPackagesService } from '../company-packages/company-packages.service';
+import { ImpersonationService } from '../impersonation/impersonation.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { COMPANY_ACCESS, inactiveReason } from './account-status';
 import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
@@ -29,14 +30,31 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly emailVerification: EmailVerificationService,
     private readonly companyPackages: CompanyPackagesService,
+    private readonly impersonation: ImpersonationService,
   ) {}
 
+  /** Not for super admins: they need a second step, see AdminLoginService. */
   async login(
     dto: LoginDto,
-    portal: LoginPortal,
+    portal: Exclude<LoginPortal, 'ADMIN'>,
     meta: RequestMeta,
   ): Promise<LoginResult> {
-    const { clientType, role } = LOGIN_PORTALS[portal];
+    const user = await this.checkCredentials(dto, portal);
+    await this.prisma.client.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+    const { clientType } = LOGIN_PORTALS[portal];
+    const tokens = await this.sessions.create(user.id, clientType, meta);
+    return { tokens, user: await this.getProfile(user.id) };
+  }
+
+  /** The user with this email and password, if they may use this login page. Throws otherwise. */
+  async checkCredentials(
+    dto: LoginDto,
+    portal: LoginPortal,
+  ): Promise<{ id: string; email: string }> {
+    const { role } = LOGIN_PORTALS[portal];
     const user = await this.prisma.client.user.findFirst({
       where: { email: dto.email, role },
       include: { company: COMPANY_ACCESS },
@@ -66,14 +84,7 @@ export class AuthService {
 
     const reason = inactiveReason(user);
     if (reason) throw new ForbiddenException(reason);
-
-    await this.prisma.client.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
-
-    const tokens = await this.sessions.create(user.id, clientType, meta);
-    return { tokens, user: await this.getProfile(user.id) };
+    return { id: user.id, email: user.email };
   }
 
   refresh(
@@ -83,8 +94,9 @@ export class AuthService {
     return this.sessions.rotate(rawToken, meta);
   }
 
-  logout(rawToken: string | undefined): Promise<void> {
-    return this.sessions.revoke(rawToken);
+  async logout(rawToken: string | undefined): Promise<void> {
+    await this.sessions.revoke(rawToken);
+    await this.impersonation.closeEnded(); // logging out also ends an impersonation
   }
 
   /** Profile + the company's current package (null, or with isActive), so the frontend knows where to send the user. */
@@ -93,7 +105,30 @@ export class AuthService {
       this.getProfile(user.id),
       user.companyId ? this.companyPackages.getCurrent(user.companyId) : null,
     ]);
-    return { ...profile, currentPackage };
+    const { impersonation, role, companyId } = user;
+    if (!impersonation) {
+      return { ...profile, currentPackage, impersonation: null };
+    }
+    // The super admin's own name and email, so it's always clear who is really there.
+    return {
+      ...profile,
+      role,
+      companyId,
+      company: await this.prisma.client.company.findUnique({
+        where: { id: companyId! },
+        select: PROFILE_SELECT.company.select,
+      }),
+      currentPackage,
+      impersonation: {
+        startedAt: impersonation.startedAt,
+        expiresAt: impersonation.expiresAt,
+        // The browser's clock may be wrong.
+        secondsLeft: Math.max(
+          0,
+          Math.ceil((impersonation.expiresAt.getTime() - Date.now()) / 1000),
+        ),
+      },
+    };
   }
 
   async updateMe(user: AuthUser, { phone, ...names }: UpdateProfileDto) {

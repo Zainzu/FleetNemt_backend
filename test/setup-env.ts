@@ -14,6 +14,7 @@ Object.assign(process.env, {
   APP_NAME: 'FleetNemt Test',
   DATABASE_URL: url,
   JWT_ACCESS_SECRET: 'e2e-only-secret-e2e-only-secret-1234',
+  MFA_ENCRYPTION_KEY: 'e2'.repeat(32),
   CORS_ORIGINS: 'http://localhost:3000',
   DASHBOARD_URL: 'http://localhost:3000',
   MAIL_HOST: '127.0.0.1', // never a real mail server

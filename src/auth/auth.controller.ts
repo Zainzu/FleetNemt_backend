@@ -15,12 +15,14 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ClientType, UserRole } from '../generated/prisma/client';
+import { AdminLoginService } from './admin-login.service';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 import { Roles } from './decorators/roles.decorator';
 import { ReqMeta } from './decorators/req-meta.decorator';
 import { LoginDto } from './dto/login.dto';
+import { VerifyAdminLoginDto } from './dto/mfa.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { RefreshCookieService } from './refresh-cookie.service';
@@ -33,6 +35,7 @@ import type { RequestMeta } from './types/request-meta';
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly adminLogins: AdminLoginService,
     private readonly cookie: RefreshCookieService,
   ) {}
 
@@ -52,20 +55,37 @@ export class AuthController {
     return { ...this.sendTokens(res, tokens), user };
   }
 
-  /** Super admin login: a separate page (/admin), not linked from the company one. */
+  /**
+   * Super admin login, step 1: a separate page (/admin), not linked from the company one. The right
+   * password doesn't log in; it gives a short-lived pass for step 2.
+   */
   @Public()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } }) // 5 attempts / minute / IP
   @Post('admin/login')
   @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Enter your code')
+  adminLogin(@Body() dto: LoginDto) {
+    return this.adminLogins.start(dto);
+  }
+
+  /** Step 2: the code. After the first setup it also returns the recovery codes, only this once. */
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('admin/login/verify')
+  @HttpCode(HttpStatus.OK)
   @ResponseMessage('Logged in')
-  async adminLogin(
-    @Body() dto: LoginDto,
+  async verifyAdminLogin(
+    @Body() dto: VerifyAdminLoginDto,
     @ReqMeta() meta: RequestMeta,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { tokens, user } = await this.auth.login(dto, 'ADMIN', meta);
-    return { ...this.sendTokens(res, tokens), user };
+    const { tokens, user, recoveryCodes } = await this.adminLogins.verify(
+      dto,
+      meta,
+    );
+    return { ...this.sendTokens(res, tokens), user, recoveryCodes };
   }
 
   /** Driver app login: drivers only. */

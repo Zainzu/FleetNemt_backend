@@ -16,6 +16,7 @@ import type { AuthUser } from '../auth/types/auth-user';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ActivePackageGuard } from '../company-packages/guards/active-package.guard';
 import { UserRole } from '../generated/prisma/client';
+import { AllowWhileImpersonating } from '../impersonation/decorators/allow-while-impersonating.decorator';
 import { AssignDriverDto } from './dto/assign-driver.dto';
 import { ListVehiclesQueryDto } from './dto/list-vehicles-query.dto';
 import { SaveVehicleDto } from './dto/save-vehicle.dto';
@@ -31,6 +32,7 @@ import { VehiclesService } from './vehicles.service';
 export class VehiclesController {
   constructor(private readonly vehicles: VehiclesService) {}
 
+  @AllowWhileImpersonating()
   @Post()
   @ResponseMessage('Vehicle added')
   create(@CurrentUser() user: AuthUser, @Body() dto: SaveVehicleDto) {
@@ -49,6 +51,7 @@ export class VehiclesController {
     return this.vehicles.counts(user);
   }
 
+  @AllowWhileImpersonating()
   @Patch(':id')
   @ResponseMessage('Vehicle updated')
   update(
@@ -69,6 +72,7 @@ export class VehiclesController {
     return this.vehicles.updateStatus(user.companyId!, id, dto.status, user.id);
   }
 
+  @AllowWhileImpersonating()
   @Patch(':id/driver')
   @ResponseMessage('Vehicle assignment updated')
   assignDriver(

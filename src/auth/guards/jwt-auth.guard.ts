@@ -7,8 +7,17 @@ import {
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
+import { UserRole } from '../../generated/prisma/client';
+import {
+  endOf,
+  IMPERSONATION_STATE_SELECT,
+} from '../../impersonation/impersonation-state';
+import {
+  IMPERSONATION_ERROR_CODES,
+  IMPERSONATION_ERRORS,
+} from '../../impersonation/impersonation.constants';
 import { PrismaService } from '../../prisma/prisma.service';
-import { COMPANY_ACCESS, inactiveReason } from '../account-status';
+import { COMPANY_ACCESS, inactiveReason, needsMfa } from '../account-status';
 import { AUTH_ERRORS } from '../auth.constants';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { JwtPayload } from '../types/jwt-payload';
@@ -43,7 +52,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     // Read role/company/status fresh, so blocking or role changes apply immediately.
-    const [user, signedOut] = await Promise.all([
+    const [user, session] = await Promise.all([
       this.prisma.client.user.findUnique({
         where: { id: payload.sub },
         select: {
@@ -55,31 +64,76 @@ export class JwtAuthGuard implements CanActivate {
           company: COMPANY_ACCESS,
         },
       }),
-      this.isSignedOut(payload),
+      this.findSession(payload),
     ]);
     if (!user) throw new UnauthorizedException(AUTH_ERRORS.ACCOUNT_NOT_FOUND);
 
     const reason = inactiveReason(user);
     if (reason) throw new UnauthorizedException(reason);
 
-    if (signedOut) throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+    if (!session || needsMfa(user, session)) {
+      throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+    }
+
+    // A token only works in the mode it was issued in, so one from before, during or after an
+    // impersonation can't be used in another. Refreshing gives one for the current mode.
+    const { impersonation } = session;
+    if (impersonation?.id !== payload.imp) {
+      throw new UnauthorizedException({
+        message: IMPERSONATION_ERRORS.MODE_CHANGED,
+        errorCode: IMPERSONATION_ERROR_CODES.MODE_CHANGED,
+      });
+    }
 
     req.user = {
       id: user.id,
       role: user.role,
       companyId: user.companyId,
-      sessionId: payload.sid,
+      sessionId: session.id,
     };
+    if (impersonation) {
+      if (
+        user.role !== UserRole.SUPER_ADMIN ||
+        impersonation.superAdminId !== user.id
+      ) {
+        throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+      }
+      // From here on they are an admin of that one company, for every guard and service.
+      const { id, companyId, startedAt, expiresAt } = impersonation;
+      req.user = {
+        id: user.id,
+        role: UserRole.COMPANY_ADMIN,
+        companyId,
+        sessionId: session.id,
+        impersonation: {
+          id,
+          startedAt,
+          expiresAt,
+          ended: endOf(impersonation) !== null,
+        },
+      };
+    }
     return true;
   }
 
-  /** So signing out a device works at once, not when its access token expires. */
-  private async isSignedOut({ sub, sid }: JwtPayload): Promise<boolean> {
-    if (!sid) return false;
-    const session = await this.prisma.client.session.findUnique({
-      where: { id: sid },
-      select: { userId: true, revokedAt: true },
+  /**
+   * The login the token belongs to, or null if it has ended: signing out a device works at once, not
+   * when its access token expires.
+   */
+  private async findSession({ sub, sid }: JwtPayload) {
+    if (!sid) return null;
+    return this.prisma.client.session.findFirst({
+      where: {
+        id: sid,
+        userId: sub,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: {
+        id: true,
+        mfaVerifiedAt: true,
+        impersonation: { select: IMPERSONATION_STATE_SELECT },
+      },
     });
-    return !session || session.userId !== sub || session.revokedAt !== null;
   }
 }

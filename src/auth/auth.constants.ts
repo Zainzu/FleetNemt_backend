@@ -42,6 +42,9 @@ export const VERIFICATION_CODE = {
 
 export const INVITATION_TTL_HOURS = 72;
 
+/** Between the password and the MFA code. */
+export const ADMIN_LOGIN_TTL_MINUTES = 5;
+
 export const PASSWORD_RESET = {
   TTL_HOURS: 1,
   RESEND_COOLDOWN_SECONDS: 60,

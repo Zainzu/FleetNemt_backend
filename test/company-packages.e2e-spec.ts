@@ -76,9 +76,7 @@ describe('Package changes and driver limits (e2e)', () => {
     await c.setStatus(c.ids[0], UserStatus.BLOCKED);
     expect((await c.buy(small)).status).toBe(409); // 3 active: still one too many
     await c.setStatus(c.ids[1], UserStatus.BLOCKED);
-    const bought = await c.buy(small);
-    expect(bought.status).toBe(201);
-    expect(bought.data.deactivatedDrivers).toBe(0);
+    expect((await c.buy(small)).status).toBe(201);
 
     // No third driver, by activating or by adding; swapping one for another is fine.
     expect((await c.setStatus(c.ids[0], UserStatus.ACTIVE)).status).toBe(409);
@@ -93,45 +91,80 @@ describe('Package changes and driver limits (e2e)', () => {
     expect(await c.usage()).toBe(2);
   });
 
-  it('after expiry, blocks just enough drivers of that company and logs them out', async () => {
-    const c = await setup(5);
-    const other = await setup(2);
-    await e2e.prisma.client.session.createMany({
-      data: c.ids.map((userId) => ({
-        userId,
-        clientType: 'MOBILE' as const,
-        tokenHash: 'x',
-        expiresAt: new Date(Date.now() + 60_000),
-      })),
+  it.each(['expired', 'cancelled'])(
+    'refuses a smaller package after the old one was %s, and deactivates nobody',
+    async (how) => {
+      const c = await setup(4);
+      const other = await setup(2);
+      if (how === 'expired') await c.expire();
+      else {
+        await e2e.prisma.client.companyPackage.updateMany({
+          where: { companyId: c.companyId, isCurrent: true },
+          data: { cancelledAt: new Date() },
+        });
+      }
+      const small = await addPackage(2);
+
+      expect(await c.buy(small)).toMatchObject({
+        status: 409,
+        errorCode: 'TOO_MANY_ACTIVE_DRIVERS',
+      });
+      expect(await c.usage()).toBe(4);
+
+      // The company can see its drivers and deactivate them, and nothing more.
+      const list = await e2e.call('get', '/drivers', c.token);
+      expect(list.meta.total).toBe(4);
+      const closed = [
+        ['get', `/drivers/${c.ids[0]}`],
+        ['patch', `/drivers/${c.ids[0]}`],
+        ['post', '/drivers'],
+        ['get', '/vehicles'],
+      ] as const;
+      for (const [method, path] of closed) {
+        const { status, errorCode } = await e2e.call(method, path, c.token, {});
+        expect([path, status, errorCode]).toEqual([
+          path,
+          403,
+          'NO_ACTIVE_PACKAGE',
+        ]);
+      }
+      expect((await c.setStatus(other.ids[0], UserStatus.BLOCKED)).status).toBe(
+        404,
+      );
+      expect((await c.setStatus(c.ids[0], UserStatus.BLOCKED)).status).toBe(
+        200,
+      );
+      expect(await c.setStatus(c.ids[0], UserStatus.ACTIVE)).toMatchObject({
+        status: 403,
+        errorCode: 'NO_ACTIVE_PACKAGE',
+      });
+      expect((await c.buy(small)).status).toBe(409); // still one too many
+
+      await c.setStatus(c.ids[1], UserStatus.BLOCKED);
+      expect((await c.buy(small)).status).toBe(201);
+      expect(await c.usage()).toBe(2);
+      expect(await other.usage()).toBe(2);
+    },
+  );
+
+  it('keeps the drivers closed while the subscription is paused', async () => {
+    const c = await setup(1);
+    await e2e.prisma.client.companyPackage.updateMany({
+      where: { companyId: c.companyId, isCurrent: true },
+      data: { pausedAt: new Date() },
     });
-    await c.expire();
     expect((await e2e.call('get', '/drivers', c.token)).status).toBe(403);
-    expect(await c.usage()).toBe(5); // readable without an active package
-
-    const bought = await c.buy(await addPackage(2));
-    expect(bought.status).toBe(201);
-    expect(bought.data.deactivatedDrivers).toBe(3);
-    expect(await c.usage()).toBe(2);
-    expect(await other.usage()).toBe(2);
-
-    const drivers = await e2e.prisma.client.user.findMany({
-      where: { id: { in: c.ids } },
-      select: { status: true, sessions: { select: { revokedAt: true } } },
-    });
-    for (const { status, sessions } of drivers) {
-      expect(!!sessions[0].revokedAt).toBe(status === UserStatus.BLOCKED);
-    }
-
-    // The admin sees the blocked drivers and can swap them in.
-    const blocked = await e2e.call('get', '/drivers?status=BLOCKED', c.token);
-    expect(blocked.meta.total).toBe(3);
+    expect((await c.setStatus(c.ids[0], UserStatus.BLOCKED)).status).toBe(403);
   });
 
-  it('after expiry, blocks nobody when everyone fits', async () => {
+  it('upgrades and renews as before, with every driver kept', async () => {
     const c = await setup(2);
+    const bigger = await addPackage(3);
+    expect((await c.buy(bigger)).status).toBe(201);
     await c.expire();
-    const bought = await c.buy(await addPackage(2));
-    expect(bought.data.deactivatedDrivers).toBe(0);
+    expect((await c.buy(bigger)).status).toBe(201);
+    await c.expire();
+    expect((await c.buy(await addPackage(2))).status).toBe(201); // exactly full
     expect(await c.usage()).toBe(2);
   });
 

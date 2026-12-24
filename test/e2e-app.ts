@@ -6,9 +6,15 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { setupApp } from './../src/app.setup';
-import { UserRole, UserStatus } from './../src/generated/prisma/client';
+import {
+  ClientType,
+  UserRole,
+  UserStatus,
+} from './../src/generated/prisma/client';
+import { MfaService } from './../src/mfa/mfa.service';
 import { MailService } from './../src/mail/mail.service';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { totp } from './totp';
 
 export type Method = 'get' | 'post' | 'patch';
 
@@ -68,10 +74,40 @@ export async function createE2eApp(mail: object) {
         emailVerifiedAt: new Date(),
       },
     });
+    const session = await prisma.client.session.create({
+      data: {
+        userId: user.id,
+        clientType: ClientType.WEB,
+        tokenHash: 'unused',
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        mfaVerifiedAt: role === UserRole.SUPER_ADMIN ? new Date() : null,
+      },
+    });
+    const payload = { sub: user.id, sid: session.id };
     return {
       id: user.id,
-      token: await app.get(JwtService).signAsync({ sub: user.id }),
+      token: await app.get(JwtService).signAsync(payload),
     };
+  };
+
+  const secrets = new Map<string, string>();
+
+  /** Links an authenticator app to a super admin, as their first login does. */
+  const setUpMfa = async (id: string) => {
+    await prisma.client.$transaction(async (tx) => {
+      const mfa = app.get(MfaService);
+      const { secret } = await mfa.beginSetup(tx, { id, email: 'x@x.com' });
+      secrets.set(id, secret);
+      expect(await mfa.confirmSetup(tx, id, totp(secret))).toBeNull();
+    });
+  };
+  /** The code their app shows. Usable again: a test can't wait 30 seconds for the next one. */
+  const mfaCode = async (id: string) => {
+    await prisma.client.mfaCredential.update({
+      where: { userId: id },
+      data: { lastUsedStep: 0 },
+    });
+    return totp(secrets.get(id)!);
   };
 
   const addCompany = async (name: string) =>
@@ -109,5 +145,7 @@ export async function createE2eApp(mail: object) {
     call,
     addUser,
     addCompany,
+    setUpMfa,
+    mfaCode,
   };
 }

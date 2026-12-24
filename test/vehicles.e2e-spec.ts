@@ -218,7 +218,7 @@ describe('Vehicles of a company (e2e)', () => {
     expect(await t.drivers()).toEqual({ 'ONE 1': null, 'TWO 2': null });
   });
 
-  it('frees the vehicles of drivers that no longer fit a smaller package', async () => {
+  it('frees the vehicle of a driver deactivated to fit a smaller package', async () => {
     const t = await setup();
     await t.assign(t.one, t.ann.id);
     await t.assign(t.two, t.bob.id);
@@ -237,9 +237,14 @@ describe('Vehicles of a company (e2e)', () => {
     expect((await t.call('get', '/vehicles')).errorCode).toBe(
       'NO_ACTIVE_PACKAGE',
     );
-    const bought = await t.call('post', '/company-packages', { packageId });
-    expect(bought.status).toBe(201);
-    expect(Object.values(await t.drivers()).filter(Boolean)).toHaveLength(1);
+    const buy = () => t.call('post', '/company-packages', { packageId });
+    expect((await buy()).status).toBe(409);
+    await t.call('patch', `/drivers/${t.bob.id}/status`, { status: 'BLOCKED' });
+    expect((await buy()).status).toBe(201);
+    expect(await t.drivers()).toEqual({
+      'ONE 1': expect.stringContaining('Ann') as string,
+      'TWO 2': null,
+    });
   });
 
   it('records vehicle changes in the activity log', async () => {

@@ -73,6 +73,38 @@ enum ActivityAction {
   VEHICLE_DEACTIVATED
   VEHICLE_ASSIGNED
   VEHICLE_UNASSIGNED
+  /// A super admin started or stopped impersonating the company.
+  SUPPORT_STARTED
+  SUPPORT_ENDED
+  /// Two-step login of super admins.
+  MFA_SET_UP
+  MFA_PHONE_CHANGED
+  MFA_CODES_RENEWED
+  MFA_CODE_USED
+  MFA_LOCKED
+  MFA_RESET
+}
+
+enum ImpersonationEndReason {
+  EXITED
+  EXPIRED
+  /// The super admin started another one.
+  REPLACED
+  /// The super admin's own login was signed out or ran out.
+  LOGIN_ENDED
+  /// The super admin was blocked, deleted or lost the role.
+  ACCESS_REMOVED
+  COMPANY_BLOCKED
+}
+
+enum ImpersonationEventType {
+  STARTED
+  START_FAILED
+  /// A request that was let through.
+  REQUEST
+  /// A request refused because of the impersonation.
+  BLOCKED
+  ENDED
 }
 
 enum VehicleStatus {
@@ -87,24 +119,27 @@ enum VerificationPurpose {
   EMAIL_VERIFICATION
   ACCOUNT_INVITATION
   PASSWORD_RESET
+  /// Not emailed: proves a super admin got the password right, until they enter their MFA code.
+  ADMIN_LOGIN
 }
 
 // Base fields (id, createdAt, updatedAt, deletedAt) are repeated on every model:
 // Prisma has no model inheritance. Soft delete is handled in PrismaService.
 
 model Company {
-  id              String                @id @default(uuid()) @db.Uuid
+  id              String                 @id @default(uuid()) @db.Uuid
   name            String
   address         String?
-  status          CompanyStatus         @default(ACTIVE)
+  status          CompanyStatus          @default(ACTIVE)
   users           User[]
   companyPackages CompanyPackage[]
   statusChanges   CompanyStatusChange[]
   vehicles        Vehicle[]
   activityLogs    ActivityLog[]
-  createdAt       DateTime              @default(now()) @db.Timestamptz
-  updatedAt       DateTime              @updatedAt @db.Timestamptz
-  deletedAt       DateTime?             @db.Timestamptz
+  impersonations  ImpersonationSession[]
+  createdAt       DateTime               @default(now()) @db.Timestamptz
+  updatedAt       DateTime               @updatedAt @db.Timestamptz
+  deletedAt       DateTime?              @db.Timestamptz
 
   @@map("companies")
 }
@@ -131,6 +166,10 @@ model User {
   companyPackageChanges CompanyPackageChange[]
   vehicleAssignments    VehicleAssignment[]
   activityLogs          ActivityLog[]
+  impersonations        ImpersonationSession[]
+  impersonationEvents   ImpersonationEvent[]
+  mfa                   MfaCredential?
+  mfaRecoveryCodes      MfaRecoveryCode[]
   createdAt             DateTime               @default(now()) @db.Timestamptz
   updatedAt             DateTime               @updatedAt @db.Timestamptz
   deletedAt             DateTime?              @db.Timestamptz
@@ -152,6 +191,15 @@ model Session {
   revokedAt  DateTime?  @db.Timestamptz
   lastUsedAt DateTime   @default(now()) @db.Timestamptz
   createdAt  DateTime   @default(now()) @db.Timestamptz
+
+  /// When this login passed the MFA step. A super admin's login without it is refused everywhere.
+  mfaVerifiedAt DateTime? @db.Timestamptz
+
+  /// Set while this login impersonates a company. Stays set after the impersonation has ended, which
+  /// locks the login until it exits: it never falls back to super admin by itself.
+  impersonationId String?                @db.Uuid
+  impersonation   ImpersonationSession?  @relation("CurrentImpersonation", fields: [impersonationId], references: [id], onDelete: Restrict)
+  impersonations  ImpersonationSession[] @relation("StartedFrom")
 
   @@index([userId])
   @@map("sessions")
@@ -256,21 +304,77 @@ model CompanyPackageChange {
 
 /// Who did what, when. Written in the same transaction as the action; never edited or deleted.
 model ActivityLog {
-  id         String         @id @default(uuid()) @db.Uuid
-  action     ActivityAction
-  actorId    String         @db.Uuid
-  actor      User           @relation(fields: [actorId], references: [id])
+  id              String                @id @default(uuid()) @db.Uuid
+  action          ActivityAction
+  actorId         String                @db.Uuid
+  actor           User                  @relation(fields: [actorId], references: [id])
   /// The company it concerns, which may see it. null = only super admins see it.
-  companyId  String?        @db.Uuid
-  company    Company?       @relation(fields: [companyId], references: [id])
+  companyId       String?               @db.Uuid
+  company         Company?              @relation(fields: [companyId], references: [id])
   /// Name of the driver, vehicle, company or package at that moment, so later renames don't change history.
-  targetName String?
-  detail     String?
-  createdAt  DateTime       @default(now()) @db.Timestamptz
+  targetName      String?
+  detail          String?
+  /// Set when a super admin did it while impersonating the company.
+  impersonationId String?               @db.Uuid
+  impersonation   ImpersonationSession? @relation(fields: [impersonationId], references: [id], onDelete: Restrict)
+  createdAt       DateTime              @default(now()) @db.Timestamptz
 
   @@index([companyId, createdAt])
   @@index([createdAt])
   @@map("activity_logs")
+}
+
+/// A super admin acting for a company for a short time. Audit record: triggers in the
+/// add_impersonation migration refuse deleting it and any change except ending it once.
+/// At most one open per super admin (partial unique index in the same migration).
+model ImpersonationSession {
+  id           String                  @id @default(uuid()) @db.Uuid
+  superAdminId String                  @db.Uuid
+  superAdmin   User                    @relation(fields: [superAdminId], references: [id], onDelete: Restrict)
+  /// The login it was started from; it works for no other.
+  sessionId    String                  @db.Uuid
+  session      Session                 @relation("StartedFrom", fields: [sessionId], references: [id], onDelete: Restrict)
+  companyId    String                  @db.Uuid
+  company      Company                 @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  /// The role acted as; no particular person is impersonated.
+  targetRole   UserRole                @default(COMPANY_ADMIN)
+  reason       String
+  ipAddress    String?
+  userAgent    String?
+  startedAt    DateTime                @default(now()) @db.Timestamptz
+  expiresAt    DateTime                @db.Timestamptz
+  endedAt      DateTime?               @db.Timestamptz
+  endReason    ImpersonationEndReason?
+  events       ImpersonationEvent[]
+  activityLogs ActivityLog[]
+  current      Session[]               @relation("CurrentImpersonation")
+
+  @@index([startedAt])
+  @@map("impersonation_sessions")
+}
+
+/// Everything that happened around impersonation, failed starts included. Append only (triggers).
+model ImpersonationEvent {
+  id              String                 @id @default(uuid()) @db.Uuid
+  type            ImpersonationEventType
+  /// null for START_FAILED
+  impersonationId String?                @db.Uuid
+  impersonation   ImpersonationSession?  @relation(fields: [impersonationId], references: [id], onDelete: Restrict)
+  /// Who really did it. null: a failed start by someone not logged in.
+  actorId         String?                @db.Uuid
+  actor           User?                  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  /// As asked for, so a failed start may name a company that doesn't exist: no relation.
+  companyId       String?                @db.Uuid
+  method          String?
+  path            String?
+  detail          String?
+  ipAddress       String?
+  userAgent       String?
+  createdAt       DateTime               @default(now()) @db.Timestamptz
+
+  @@index([impersonationId, createdAt])
+  @@index([type, createdAt])
+  @@map("impersonation_events")
 }
 
 model Vehicle {
@@ -305,4 +409,35 @@ model VehicleAssignment {
   @@index([vehicleId])
   @@index([driverId])
   @@map("vehicle_assignments")
+}
+
+/// A super admin's authenticator app. The row exists from the first setup on.
+model MfaCredential {
+  userId           String    @id @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Encrypted with MFA_ENCRYPTION_KEY. null until the first setup is confirmed with a code.
+  secret           String?
+  /// Encrypted too: shown as a QR code, not confirmed yet.
+  pendingSecret    String?
+  pendingExpiresAt DateTime? @db.Timestamptz
+  confirmedAt      DateTime? @db.Timestamptz
+  /// The 30-second step of the last accepted code, so no code works twice.
+  lastUsedStep     Int       @default(0)
+  failedAttempts   Int       @default(0)
+  lockedUntil      DateTime? @db.Timestamptz
+
+  @@map("mfa_credentials")
+}
+
+/// For when the phone is lost. Each works once.
+model MfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  @@unique([userId, codeHash])
+  @@map("mfa_recovery_codes")
 }

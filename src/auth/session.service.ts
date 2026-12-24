@@ -10,7 +10,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import { PrismaService } from '../prisma/prisma.service';
-import { COMPANY_ACCESS, inactiveReason } from './account-status';
+import { COMPANY_ACCESS, inactiveReason, needsMfa } from './account-status';
 import { AUTH_ERRORS } from './auth.constants';
 import { IssuedTokens } from './types/issued-tokens';
 import { JwtPayload } from './types/jwt-payload';
@@ -27,7 +27,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type SessionTokenInfo = Pick<
   Session,
-  'id' | 'userId' | 'clientType' | 'expiresAt'
+  'id' | 'userId' | 'clientType' | 'expiresAt' | 'impersonationId'
 >;
 
 /** Owns the sessions table: issuing, rotating and revoking token pairs. */
@@ -45,6 +45,7 @@ export class SessionService {
     userId: string,
     clientType: ClientType,
     meta: RequestMeta,
+    { mfaVerified = false }: { mfaVerified?: boolean } = {},
   ): Promise<IssuedTokens> {
     const secret = generateSecret();
     const session = await this.prisma.client.$transaction(async (tx) => {
@@ -54,6 +55,7 @@ export class SessionService {
           clientType,
           tokenHash: hashSecret(secret),
           expiresAt: this.refreshExpiry(clientType),
+          mfaVerifiedAt: mfaVerified ? new Date() : null,
           ...meta,
         },
         include: { user: { select: { companyId: true } } },
@@ -86,6 +88,11 @@ export class SessionService {
 
     if (!secretMatches(session.tokenHash, parsed.secret)) {
       // A token that was already rotated is being replayed: assume it was stolen.
+      await this.revokeById(session.id);
+      throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
+    }
+
+    if (needsMfa(session.user, session)) {
       await this.revokeById(session.id);
       throw new UnauthorizedException(AUTH_ERRORS.SESSION_EXPIRED);
     }
@@ -161,7 +168,11 @@ export class SessionService {
     session: SessionTokenInfo,
     secret: string,
   ): Promise<IssuedTokens> {
-    const payload: JwtPayload = { sub: session.userId, sid: session.id };
+    const payload: JwtPayload = {
+      sub: session.userId,
+      sid: session.id,
+      ...(session.impersonationId && { imp: session.impersonationId }),
+    };
     return {
       accessToken: await this.jwt.signAsync(payload),
       expiresIn: this.config.get('auth.accessTtlSeconds', { infer: true }),

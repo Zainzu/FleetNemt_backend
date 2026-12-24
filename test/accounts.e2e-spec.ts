@@ -37,6 +37,7 @@ describe('Accounts (e2e)', () => {
       where: { id },
       data: { passwordHash: await hashPassword(OLD) },
     });
+    if (role === UserRole.SUPER_ADMIN) await e2e.setUpMfa(id);
     return { id, token, companyId: companyId!, email: e2e.email(name), role };
   };
   const PORTAL = {
@@ -46,8 +47,19 @@ describe('Accounts (e2e)', () => {
   };
   const loginAt = (portal: string, email: string, password: string) =>
     e2e.call('post', `/auth/${portal}/login`, undefined, { email, password });
-  const login = (user: { email: string; role: UserRole }, password: string) =>
-    loginAt(PORTAL[user.role], user.email, password);
+  /** Both steps for a super admin. */
+  const login = async (
+    user: { id?: string; email: string; role: UserRole },
+    password: string,
+  ) => {
+    const first = await loginAt(PORTAL[user.role], user.email, password);
+    if (user.role !== UserRole.SUPER_ADMIN || first.status !== 200)
+      return first;
+    return e2e.call('post', '/auth/admin/login/verify', undefined, {
+      mfaToken: (first.data as { mfaToken: string }).mfaToken,
+      code: await e2e.mfaCode(user.id!),
+    });
+  };
   const loginToken = async (user: { email: string; role: UserRole }) =>
     (await login(user, OLD)).data.accessToken as string;
   const forgot = (email: string) =>

@@ -1,9 +1,11 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { NextFunction, Request, Response } from 'express';
 import cookieParser from 'cookie-parser';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
+import { requestContext } from './common/request-context';
 
 /** Proxy trust, prefix, validation and response format. Shared by main.ts and the e2e tests. */
 export function setupApp(app: INestApplication): void {
@@ -17,6 +19,11 @@ export function setupApp(app: INestApplication): void {
   ]);
 
   app.setGlobalPrefix('api');
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    // Replies hold private data: browsers and proxies must not keep a copy.
+    res.setHeader('Cache-Control', 'no-store');
+    requestContext.run({}, next);
+  });
   app.use(cookieParser()); // fills req.cookies (the web refresh token)
   app.useGlobalPipes(
     new ValidationPipe({
