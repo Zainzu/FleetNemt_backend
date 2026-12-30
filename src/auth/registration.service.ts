@@ -7,15 +7,11 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ActivityService } from '../activity/activity.service';
-import {
-  ActivityAction,
-  ClientType,
-  Prisma,
-  UserRole,
-} from '../generated/prisma/client';
+import { ActivityAction, Prisma, UserRole } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AUTH_ERROR_CODES, AUTH_ERRORS } from './auth.constants';
 import { AuthService } from './auth.service';
+import { LOGIN_PORTALS, LoginPortal } from './client-policy';
 import { RegisterDto } from './dto/register.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
 import { EmailVerificationService } from './email-verification.service';
@@ -84,13 +80,15 @@ export class RegistrationService {
     return { email: dto.email };
   }
 
-  /** Checks the code, marks the email verified and starts a web session (no second login). */
+  /** Checks the code, marks the email verified and logs in to that portal (no second login). */
   async verifyEmail(
     dto: VerifyEmailDto,
+    portal: Exclude<LoginPortal, 'ADMIN'>,
     meta: RequestMeta,
   ): Promise<LoginResult> {
+    const { clientType, role } = LOGIN_PORTALS[portal];
     const user = await this.prisma.client.user.findFirst({
-      where: { email: dto.email, emailVerifiedAt: null },
+      where: { email: dto.email, role, emailVerifiedAt: null },
       select: { id: true },
     });
     // Same error as a wrong code: don't reveal whether the email exists or is already verified.
@@ -102,7 +100,7 @@ export class RegistrationService {
       data: { emailVerifiedAt: new Date(), lastLoginAt: new Date() },
     });
 
-    const tokens = await this.sessions.create(user.id, ClientType.WEB, meta);
+    const tokens = await this.sessions.create(user.id, clientType, meta);
     return { tokens, user: await this.auth.getProfile(user.id) };
   }
 

@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The e2e tests write data, so they only run against a database named explicitly
  * in TEST_DATABASE_URL, never the one in .env. Real env vars win over the .env file.
@@ -17,6 +20,7 @@ Object.assign(process.env, {
   MFA_ENCRYPTION_KEY: 'e2'.repeat(32),
   CORS_ORIGINS: 'http://localhost:3000',
   DASHBOARD_URL: 'http://localhost:3000',
+  UPLOAD_DIR: join(tmpdir(), 'fleetnemt-e2e-uploads'),
   MAIL_HOST: '127.0.0.1', // never a real mail server
   MAIL_PORT: '1',
   MAIL_USER: 'test',

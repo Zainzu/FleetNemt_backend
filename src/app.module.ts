@@ -5,12 +5,16 @@ import { AppController } from './app.controller';
 import { AuthModule } from './auth/auth.module';
 import { CompaniesModule } from './companies/companies.module';
 import { CompanyPackagesModule } from './company-packages/company-packages.module';
+import { DriverProfileModule } from './driver-profile/driver-profile.module';
 import { DriversModule } from './drivers/drivers.module';
+import { InspectionsModule } from './inspections/inspections.module';
 import configuration from './config/configuration';
 import { validationSchema } from './config/validation.schema';
 import { MailModule } from './mail/mail.module';
 import { PackagesModule } from './packages/packages.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ShiftsModule } from './shifts/shifts.module';
+import { StorageModule } from './storage/storage.module';
 import { UsersModule } from './users/users.module';
 import { VehiclesModule } from './vehicles/vehicles.module';
 
@@ -24,6 +28,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     }),
     PrismaModule,
     MailModule,
+    StorageModule,
     ActivityModule,
     AuthModule,
     PackagesModule,
@@ -32,6 +37,9 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     DriversModule,
     UsersModule,
     VehiclesModule,
+    DriverProfileModule,
+    InspectionsModule,
+    ShiftsModule,
   ],
   controllers: [AppController],
 })

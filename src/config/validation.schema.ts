@@ -25,6 +25,8 @@ export const validationSchema = Joi.object({
   // Make one: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   MFA_ENCRYPTION_KEY: Joi.string().hex().length(64).required(),
 
+  UPLOAD_DIR: Joi.string().default('uploads'), // photos; a persistent volume in production
+
   MAIL_HOST: Joi.string().default('smtp.gmail.com'),
   MAIL_PORT: Joi.number().integer().default(465),
   MAIL_USER: Joi.string().required(),

@@ -4,6 +4,7 @@ import { createTransport, Transporter } from 'nodemailer';
 import { AppConfiguration } from '../config/configuration.interface';
 import { companyInvitationTemplate } from './templates/company-invitation.template';
 import { driverWelcomeTemplate } from './templates/driver-welcome.template';
+import { passwordResetCodeTemplate } from './templates/password-reset-code.template';
 import { passwordResetTemplate } from './templates/password-reset.template';
 import { verificationCodeTemplate } from './templates/verification-code.template';
 
@@ -56,6 +57,18 @@ export class MailService implements OnModuleInit {
       from: this.from,
       to,
       ...passwordResetTemplate(firstName, link),
+    });
+  }
+
+  async sendPasswordResetCode(
+    to: string,
+    firstName: string,
+    code: string,
+  ): Promise<void> {
+    await this.transporter.sendMail({
+      from: this.from,
+      to,
+      ...passwordResetCodeTemplate(firstName, code),
     });
   }
 

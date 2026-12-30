@@ -119,6 +119,8 @@ enum VerificationPurpose {
   EMAIL_VERIFICATION
   ACCOUNT_INVITATION
   PASSWORD_RESET
+  /// The driver app's 6-digit code. A correct one is swapped for a short PASSWORD_RESET token.
+  PASSWORD_RESET_CODE
   /// Not emailed: proves a super admin got the password right, until they enter their MFA code.
   ADMIN_LOGIN
 }
@@ -137,6 +139,8 @@ model Company {
   vehicles        Vehicle[]
   activityLogs    ActivityLog[]
   impersonations  ImpersonationSession[]
+  inspections     Inspection[]
+  shifts          Shift[]
   createdAt       DateTime               @default(now()) @db.Timestamptz
   updatedAt       DateTime               @updatedAt @db.Timestamptz
   deletedAt       DateTime?              @db.Timestamptz
@@ -170,6 +174,10 @@ model User {
   impersonationEvents   ImpersonationEvent[]
   mfa                   MfaCredential?
   mfaRecoveryCodes      MfaRecoveryCode[]
+  driverProfile         DriverProfile?
+  inspections           Inspection[]
+  inspectionPhotos      InspectionPhoto[]
+  shifts                Shift[]
   createdAt             DateTime               @default(now()) @db.Timestamptz
   updatedAt             DateTime               @updatedAt @db.Timestamptz
   deletedAt             DateTime?              @db.Timestamptz
@@ -388,6 +396,7 @@ model Vehicle {
   year        Int
   status      VehicleStatus       @default(ACTIVE)
   assignments VehicleAssignment[]
+  inspections Inspection[]
   createdAt   DateTime            @default(now()) @db.Timestamptz
   updatedAt   DateTime            @updatedAt @db.Timestamptz
 
@@ -409,6 +418,111 @@ model VehicleAssignment {
   @@index([vehicleId])
   @@index([driverId])
   @@map("vehicle_assignments")
+}
+
+/// What drivers add about themselves in the app. Name, email and phone are on User.
+/// The row exists from the first save on.
+model DriverProfile {
+  userId            String    @id @db.Uuid
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateOfBirth       DateTime? @db.Date
+  address           String?
+  emergencyName     String?
+  emergencyPhone    String?
+  emergencyRelation String?
+  licenceNumber     String?
+  licenceExpiresOn  DateTime? @db.Date
+  /// The picture's file name in storage. New for every upload, so clients can cache by it.
+  photoId           String?   @db.Uuid
+  createdAt         DateTime  @default(now()) @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @db.Timestamptz
+
+  @@map("driver_profiles")
+}
+
+enum CheckCondition {
+  GOOD
+  DAMAGED
+}
+
+enum PhotoAngle {
+  FRONT
+  LEFT
+  RIGHT
+  REAR
+}
+
+/// A pre-trip inspection signed by the driver. Never edited: a new one is made instead.
+model Inspection {
+  /// Made by the phone, so sending the same inspection twice (bad connection) saves it once.
+  id         String            @id @db.Uuid
+  companyId  String            @db.Uuid
+  company    Company           @relation(fields: [companyId], references: [id])
+  driverId   String            @db.Uuid
+  driver     User              @relation(fields: [driverId], references: [id])
+  vehicleId  String            @db.Uuid
+  vehicle    Vehicle           @relation(fields: [vehicleId], references: [id])
+  signedName String
+  /// The phone's clock: it may have been offline. createdAt is when it arrived here.
+  signedAt   DateTime          @db.Timestamptz
+  checks     InspectionCheck[]
+  photos     InspectionPhoto[]
+  shifts     Shift[]
+  createdAt  DateTime          @default(now()) @db.Timestamptz
+
+  @@index([driverId, vehicleId, signedAt])
+  @@index([companyId, createdAt])
+  @@map("inspections")
+}
+
+model InspectionCheck {
+  inspectionId String         @db.Uuid
+  inspection   Inspection     @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  /// A key of the checklist in inspections/checklist.ts.
+  checkpoint   String
+  condition    CheckCondition
+  /// Always set when DAMAGED.
+  note         String?
+
+  @@id([inspectionId, checkpoint])
+  @@map("inspection_checks")
+}
+
+/// Uploaded one by one before the inspection itself, which then claims them.
+model InspectionPhoto {
+  /// Made by the phone, like Inspection.id. Also the file name in storage.
+  id           String      @id @db.Uuid
+  driverId     String      @db.Uuid
+  driver       User        @relation(fields: [driverId], references: [id])
+  /// null until the inspection is submitted.
+  inspectionId String?     @db.Uuid
+  inspection   Inspection? @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  /// Set on the required photos of the outside.
+  angle        PhotoAngle?
+  /// Set on photos of damage: the checkpoint they belong to.
+  checkpoint   String?
+  createdAt    DateTime    @default(now()) @db.Timestamptz
+
+  @@index([inspectionId])
+  @@map("inspection_photos")
+}
+
+/// Working time. endedAt null = clocked in now: at most one per driver (partial unique index in
+/// the add_driver_app migration). Can't exist without a signed inspection.
+model Shift {
+  id           String     @id @default(uuid()) @db.Uuid
+  companyId    String     @db.Uuid
+  company      Company    @relation(fields: [companyId], references: [id])
+  driverId     String     @db.Uuid
+  driver       User       @relation(fields: [driverId], references: [id])
+  inspectionId String     @db.Uuid
+  inspection   Inspection @relation(fields: [inspectionId], references: [id])
+  startedAt    DateTime   @default(now()) @db.Timestamptz
+  endedAt      DateTime?  @db.Timestamptz
+
+  @@index([driverId, startedAt])
+  @@index([companyId, startedAt])
+  @@map("shifts")
 }
 
 /// A super admin's authenticator app. The row exists from the first setup on.

@@ -41,26 +41,29 @@ export class VerificationCodeService {
       where: { userId, purpose, usedAt: null },
       orderBy: { createdAt: 'desc' },
     });
-    if (
-      !record ||
-      record.expiresAt <= new Date() ||
-      record.attempts >= VERIFICATION_CODE.MAX_ATTEMPTS
-    ) {
+    if (!record || record.expiresAt <= new Date()) {
       throw new BadRequestException(AUTH_ERRORS.INVALID_CODE);
     }
 
-    if (!secretMatches(record.codeHash, code)) {
-      await this.prisma.client.verificationCode.update({
-        where: { id: record.id },
-        data: { attempts: { increment: 1 } },
-      });
+    // Counted before looking at the code, so guesses sent at the same time can't pass the limit.
+    const attempt = await this.prisma.client.verificationCode.updateMany({
+      where: {
+        id: record.id,
+        attempts: { lt: VERIFICATION_CODE.MAX_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (attempt.count === 0 || !secretMatches(record.codeHash, code)) {
       throw new BadRequestException(AUTH_ERRORS.INVALID_CODE);
     }
 
-    await this.prisma.client.verificationCode.update({
-      where: { id: record.id },
+    const use = await this.prisma.client.verificationCode.updateMany({
+      where: { id: record.id, usedAt: null },
       data: { usedAt: new Date() },
     });
+    if (use.count === 0) {
+      throw new BadRequestException(AUTH_ERRORS.INVALID_CODE);
+    }
   }
 
   /** Seconds left before another code may be sent (0 = may send now). */

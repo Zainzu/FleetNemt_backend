@@ -3,6 +3,9 @@
 /node_modules
 /build
 
+# Uploaded photos (UPLOAD_DIR)
+/uploads
+
 # Logs
 logs
 *.log

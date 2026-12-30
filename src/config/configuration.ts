@@ -37,6 +37,10 @@ const configuration = (): AppConfiguration => ({
     mfaEncryptionKey: process.env.MFA_ENCRYPTION_KEY!,
   },
 
+  storage: {
+    uploadDir: process.env.UPLOAD_DIR ?? 'uploads',
+  },
+
   mail: {
     host: process.env.MAIL_HOST ?? 'smtp.gmail.com',
     port: parseInt(process.env.MAIL_PORT ?? '465', 10),

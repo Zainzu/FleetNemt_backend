@@ -18,6 +18,10 @@ export interface AppConfiguration {
     /** 32 bytes as 64 hex characters. */
     mfaEncryptionKey: string;
   };
+  storage: {
+    /** Uploaded photos. In production this must be a volume that survives a deploy. */
+    uploadDir: string;
+  };
   mail: {
     host: string;
     port: number;

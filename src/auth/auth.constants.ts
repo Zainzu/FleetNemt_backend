@@ -47,5 +47,7 @@ export const ADMIN_LOGIN_TTL_MINUTES = 5;
 
 export const PASSWORD_RESET = {
   TTL_HOURS: 1,
+  /** Driver app: between a correct code and the new password. */
+  AFTER_CODE_TTL_MINUTES: 5,
   RESEND_COOLDOWN_SECONDS: 60,
 } as const;

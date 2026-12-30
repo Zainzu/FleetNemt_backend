@@ -7,12 +7,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AUTH_ERRORS, PASSWORD_RESET } from './auth.constants';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
 import { EmailedLinkService } from './emailed-link.service';
 import { SessionService } from './session.service';
 import { AuthUser } from './types/auth-user';
 import { hashPassword, verifyPassword } from './utils/password.util';
+import { VerificationCodeService } from './verification-code.service';
 
 const PURPOSE = VerificationPurpose.PASSWORD_RESET;
+const CODE_PURPOSE = VerificationPurpose.PASSWORD_RESET_CODE;
 
 /** Forgotten and changed passwords, for every role. */
 @Injectable()
@@ -22,6 +25,7 @@ export class PasswordService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly links: EmailedLinkService,
+    private readonly codes: VerificationCodeService,
     private readonly mail: MailService,
     private readonly sessions: SessionService,
     private readonly config: ConfigService<AppConfiguration, true>,
@@ -35,6 +39,31 @@ export class PasswordService {
     this.sendResetLink(email).catch((error: unknown) =>
       this.logger.error(`Password reset email to ${email} failed`, error),
     );
+  }
+
+  /** The driver app's version: a 6-digit code to type in, instead of a link to the dashboard. */
+  requestResetCode(email: string): void {
+    this.sendResetCode(email).catch((error: unknown) =>
+      this.logger.error(`Password reset code to ${email} failed`, error),
+    );
+  }
+
+  /** Swaps a correct code for a short-lived token for reset(). */
+  async verifyResetCode({
+    email,
+    code,
+  }: VerifyEmailDto): Promise<{ token: string }> {
+    const driver = await this.findDriver(email);
+    // Same error as a wrong code: don't reveal whether the account exists.
+    if (!driver) throw new BadRequestException(AUTH_ERRORS.INVALID_CODE);
+
+    await this.codes.verify(driver.id, CODE_PURPOSE, code);
+    const token = await this.links.issue(
+      driver.id,
+      PURPOSE,
+      PASSWORD_RESET.AFTER_CODE_TTL_MINUTES / 60,
+    );
+    return { token };
   }
 
   /** Sets the new password and signs the user out everywhere. They log in with it themselves. */
@@ -87,6 +116,23 @@ export class PasswordService {
       await this.links.revokeAll(tx, user.id);
       await this.sessions.revokeAll(user.id, { tx, except: user.sessionId });
     });
+  }
+
+  private findDriver(email: string) {
+    return this.prisma.client.user.findFirst({
+      where: { email, role: UserRole.DRIVER },
+      select: { id: true, firstName: true },
+    });
+  }
+
+  private async sendResetCode(email: string): Promise<void> {
+    const driver = await this.findDriver(email);
+    if (!driver) return;
+    if ((await this.codes.secondsUntilResend(driver.id, CODE_PURPOSE)) > 0) {
+      return;
+    }
+    const code = await this.codes.issue(driver.id, CODE_PURPOSE);
+    await this.mail.sendPasswordResetCode(email, driver.firstName, code);
   }
 
   private async sendResetLink(email: string): Promise<void> {

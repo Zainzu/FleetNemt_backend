@@ -50,7 +50,28 @@ export class RegistrationController {
     @ReqMeta() meta: RequestMeta,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return this.logIn(res, await this.registration.verifyEmail(dto, meta));
+    return this.logIn(
+      res,
+      await this.registration.verifyEmail(dto, 'COMPANY', meta),
+    );
+  }
+
+  /** The same for the driver app: the refresh token goes in the body, as in mobile/login. */
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('mobile/verify-email')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Email verified')
+  async verifyDriverEmail(
+    @Body() dto: VerifyEmailDto,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const { tokens, user } = await this.registration.verifyEmail(
+      dto,
+      'DRIVER_APP',
+      meta,
+    );
+    const { accessToken, expiresIn, refreshToken } = tokens;
+    return { accessToken, expiresIn, refreshToken, user };
   }
 
   /** An invited company admin sets their password from the emailed link. */
