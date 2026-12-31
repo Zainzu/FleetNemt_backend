@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { INSPECTION_VALID_HOURS } from '../inspections/inspections.constants';
 import { INSPECTION_SELECT } from '../inspections/selects/inspection.select';
 import { PrismaService } from '../prisma/prisma.service';
+import { OVER_STATUSES } from '../trips/trip-status';
 import { CURRENT } from '../vehicles/assignments';
 import { SHIFT_ERROR_CODES, SHIFT_ERRORS } from './shifts.constants';
 
@@ -32,30 +33,32 @@ export class ShiftsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async current(driverId: string) {
-    const [shift, vehicleId] = await Promise.all([
+    const [shift, vehicleIds] = await Promise.all([
       this.findOpen(driverId),
-      this.findVehicleId(driverId),
+      this.findVehicleIds(driverId),
     ]);
     return {
       shift: shift && toShift(shift),
-      inspection:
-        vehicleId && (await this.findValidInspection(driverId, vehicleId)),
+      inspection: await this.findValidInspection(driverId, vehicleIds),
     };
   }
 
-  /** Needs a signed inspection of the vehicle the driver has now. Already clocked in: no change. */
+  /**
+   * Needs a signed inspection of the vehicle the driver has now, or of one for their trips.
+   * Already clocked in: no change.
+   */
   async start(driver: AuthUser) {
     const open = await this.findOpen(driver.id);
     if (open) return toShift(open);
 
-    const vehicleId = await this.findVehicleId(driver.id);
-    if (!vehicleId) {
+    const vehicleIds = await this.findVehicleIds(driver.id);
+    if (vehicleIds.length === 0) {
       throw new ConflictException({
         message: SHIFT_ERRORS.NO_VEHICLE,
         errorCode: SHIFT_ERROR_CODES.NO_VEHICLE,
       });
     }
-    const inspection = await this.findValidInspection(driver.id, vehicleId);
+    const inspection = await this.findValidInspection(driver.id, vehicleIds);
     if (!inspection) {
       throw new ConflictException({
         message: SHIFT_ERRORS.INSPECTION_REQUIRED,
@@ -104,18 +107,28 @@ export class ShiftsService {
     });
   }
 
-  private async findVehicleId(driverId: string): Promise<string | null> {
-    const assignment = await this.prisma.client.vehicleAssignment.findFirst({
-      where: { driverId, ...CURRENT },
-      select: { vehicleId: true },
-    });
-    return assignment?.vehicleId ?? null;
+  private async findVehicleIds(driverId: string): Promise<string[]> {
+    const [current, trips] = await Promise.all([
+      this.prisma.client.vehicleAssignment.findMany({
+        where: { driverId, ...CURRENT },
+        select: { vehicleId: true },
+      }),
+      this.prisma.client.trip.findMany({
+        where: { driverId, status: { notIn: OVER_STATUSES } },
+        select: { vehicleId: true },
+      }),
+    ]);
+    return [...current, ...trips].flatMap(({ vehicleId }) => vehicleId ?? []);
   }
 
-  private findValidInspection(driverId: string, vehicleId: string) {
+  private findValidInspection(driverId: string, vehicleIds: string[]) {
     const oldest = new Date(Date.now() - INSPECTION_VALID_HOURS * 3_600_000);
     return this.prisma.client.inspection.findFirst({
-      where: { driverId, vehicleId, signedAt: { gte: oldest } },
+      where: {
+        driverId,
+        vehicleId: { in: vehicleIds },
+        signedAt: { gte: oldest },
+      },
       orderBy: { signedAt: 'desc' },
       select: INSPECTION_SELECT,
     });

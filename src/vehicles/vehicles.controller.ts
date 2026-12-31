@@ -13,6 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthUser } from '../auth/types/auth-user';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { ResponseMessage } from '../common/decorators/response-message.decorator';
 import { ActivePackageGuard } from '../company-packages/guards/active-package.guard';
 import { UserRole } from '../generated/prisma/client';
@@ -49,6 +50,23 @@ export class VehiclesController {
   @Roles(UserRole.SUPER_ADMIN, UserRole.COMPANY_ADMIN)
   counts(@CurrentUser() user: AuthUser) {
     return this.vehicles.counts(user);
+  }
+
+  @Get(':id')
+  findOne(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.vehicles.findOne(user.companyId!, id);
+  }
+
+  @Get(':id/drivers')
+  history(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PaginationQueryDto,
+  ) {
+    return this.vehicles.history(user.companyId!, id, query);
   }
 
   @AllowWhileImpersonating()

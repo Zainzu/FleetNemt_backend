@@ -1,8 +1,9 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Matches,
   Max,
@@ -48,4 +49,28 @@ export class SaveVehicleDto {
   @Min(1950)
   @Max(NEWEST_YEAR)
   year!: number;
+
+  @ApiPropertyOptional({ example: '1FTBR1C8XPKA12345' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsOptional()
+  @Matches(/^[A-HJ-NPR-Z0-9]{17}$/, {
+    message: 'vin must be 17 letters and numbers, without I, O and Q',
+  })
+  vin?: string | null;
+
+  @ApiPropertyOptional({ example: 'White' })
+  @Trim()
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  color?: string | null;
+
+  @ApiPropertyOptional({ example: 8 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  seats?: number | null;
 }

@@ -36,6 +36,14 @@ export const CHECKLIST = {
       ],
     },
     {
+      key: 'engine',
+      title: 'Engine & Fuel',
+      checkpoints: [
+        { key: 'engine.condition', label: 'Engine condition' },
+        { key: 'engine.fuel', label: 'Fuel level' },
+      ],
+    },
+    {
       key: 'fluids',
       title: 'Fluid Levels',
       checkpoints: [
@@ -53,6 +61,14 @@ export const CHECKLIST = {
         { key: 'glass.wipers', label: 'Wipers & washer' },
       ],
     },
+    {
+      key: 'body',
+      title: 'Body & Cleanliness',
+      checkpoints: [
+        { key: 'body.exterior', label: 'Body, no visible damage' },
+        { key: 'body.clean', label: 'Clean inside and out' },
+      ],
+    },
   ],
   /** All required. */
   photoAngles: [
@@ -63,6 +79,17 @@ export const CHECKLIST = {
   ],
 };
 
-export const CHECKPOINT_KEYS = CHECKLIST.categories.flatMap((category) =>
-  category.checkpoints.map(({ key }) => key),
+const CHECKPOINTS = CHECKLIST.categories.flatMap(
+  ({ checkpoints }) => checkpoints,
 );
+
+export const CHECKPOINT_KEYS = CHECKPOINTS.map(({ key }) => key);
+
+/** Added with trips. A phone with the list from before doesn't have them, so only trips need them. */
+const ADDED_WITH_TRIPS = ['engine.', 'body.'];
+export const BASIC_CHECKPOINT_KEYS = CHECKPOINT_KEYS.filter(
+  (key) => !ADDED_WITH_TRIPS.some((prefix) => key.startsWith(prefix)),
+);
+
+export const checkpointLabel = (key: string): string =>
+  CHECKPOINTS.find((checkpoint) => checkpoint.key === key)?.label ?? key;

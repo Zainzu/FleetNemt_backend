@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   Equals,
   IsArray,
+  IsBoolean,
   IsDate,
   IsEnum,
   IsIn,
@@ -59,6 +60,18 @@ export class SubmitInspectionDto {
   @ApiProperty()
   @IsUUID()
   vehicleId!: string;
+
+  @ApiPropertyOptional({ description: 'The trip it is made for' })
+  @IsOptional()
+  @IsUUID()
+  tripId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Is the vehicle suitable for the trip? Required with tripId',
+  })
+  @IsOptional()
+  @IsBoolean()
+  suitable?: boolean;
 
   @ApiProperty({ type: [InspectionCheckDto] })
   @IsArray()

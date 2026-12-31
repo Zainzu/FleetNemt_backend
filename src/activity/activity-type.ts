@@ -5,6 +5,7 @@ export enum ActivityType {
   LOGIN = 'LOGIN',
   DRIVER = 'DRIVER',
   VEHICLE = 'VEHICLE',
+  TRIP = 'TRIP',
   COMPANY = 'COMPANY',
   PACKAGE = 'PACKAGE',
   SUBSCRIPTION = 'SUBSCRIPTION',

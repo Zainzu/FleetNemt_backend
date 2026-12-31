@@ -16,7 +16,7 @@ import { MailService } from './../src/mail/mail.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { totp } from './totp';
 
-export type Method = 'get' | 'post' | 'patch';
+export type Method = 'get' | 'post' | 'patch' | 'put' | 'delete';
 
 interface Reply {
   status: number;

@@ -27,6 +27,8 @@ export const validationSchema = Joi.object({
 
   UPLOAD_DIR: Joi.string().default('uploads'), // photos; a persistent volume in production
 
+  EXPO_ACCESS_TOKEN: Joi.string(), // optional, see configuration.interface.ts
+
   MAIL_HOST: Joi.string().default('smtp.gmail.com'),
   MAIL_PORT: Joi.number().integer().default(465),
   MAIL_USER: Joi.string().required(),

@@ -41,6 +41,10 @@ const configuration = (): AppConfiguration => ({
     uploadDir: process.env.UPLOAD_DIR ?? 'uploads',
   },
 
+  push: {
+    expoAccessToken: process.env.EXPO_ACCESS_TOKEN,
+  },
+
   mail: {
     host: process.env.MAIL_HOST ?? 'smtp.gmail.com',
     port: parseInt(process.env.MAIL_PORT ?? '465', 10),

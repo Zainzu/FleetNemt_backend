@@ -21,7 +21,11 @@ import { packageStateWhere } from '../company-packages/package-state';
 import { PackageState } from '../company-packages/types/package-state';
 import { lockCompany } from '../prisma/lock-company';
 import { PrismaTx } from '../prisma/prisma-tx.type';
-import { CURRENT, endAssignments } from '../vehicles/assignments';
+import {
+  assertNotOnTrip,
+  CURRENT,
+  endAssignments,
+} from '../vehicles/assignments';
 import { DRIVER_ERROR_CODES, DRIVER_ERRORS } from './drivers.constants';
 import { CreateDriverDto } from './dto/create-driver.dto';
 import { ListDriversQueryDto } from './dto/list-drivers-query.dto';
@@ -175,6 +179,9 @@ export class DriversService {
         current.status !== UserStatus.ACTIVE
       ) {
         await this.assertSeatAvailable(tx, companyId);
+      }
+      if (status === UserStatus.BLOCKED) {
+        await assertNotOnTrip(tx, { driverId: id });
       }
       const freed =
         status === UserStatus.BLOCKED && current.vehicleAssignments[0]?.vehicle;

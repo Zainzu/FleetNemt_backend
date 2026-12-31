@@ -3,14 +3,28 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
+import { ActivityService } from '../activity/activity.service';
 import type { AuthUser } from '../auth/types/auth-user';
-import { CheckCondition, Prisma } from '../generated/prisma/client';
+import { ChangesService, Notify } from '../changes/changes.service';
+import {
+  ActivityAction,
+  CheckCondition,
+  NotificationType,
+  Prisma,
+} from '../generated/prisma/client';
+import { PrismaTx } from '../prisma/prisma-tx.type';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { CHECKLIST, CHECKPOINT_KEYS } from './checklist';
+import {
+  BASIC_CHECKPOINT_KEYS,
+  CHECKLIST,
+  CHECKPOINT_KEYS,
+  checkpointLabel,
+} from './checklist';
 import { SubmitInspectionDto } from './dto/submit-inspection.dto';
 import { INSPECTION_ERRORS } from './inspections.constants';
 import { INSPECTION_SELECT } from './selects/inspection.select';
+import { applyToTrip, assertTripInspection } from './trip-inspections';
 
 const normalise = (name: string) =>
   name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -24,6 +38,8 @@ export class InspectionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly activity: ActivityService,
+    private readonly changes: ChangesService,
   ) {}
 
   /** Sending a photo again changes nothing, so the app can retry without knowing what arrived. */
@@ -53,10 +69,21 @@ export class InspectionsService {
     await this.assertSigner(driver.id, dto.signedName);
     // A phone's clock may run ahead; an inspection can't be signed later than it arrives.
     const signedAt = new Date(Math.min(dto.signedAt.getTime(), Date.now()));
-    await this.assertAssigned(driver.id, dto.vehicleId, signedAt);
+    if (!dto.tripId) {
+      await this.assertAssigned(driver.id, dto.vehicleId, signedAt);
+    }
 
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
+      return await this.changes.run(driver.companyId!, async (tx, notify) => {
+        const { tripId } = dto;
+        if (tripId) {
+          await assertTripInspection(tx, {
+            tripId,
+            driverId: driver.id,
+            vehicleId: dto.vehicleId,
+            signedAt,
+          });
+        }
         const inspection = await tx.inspection.create({
           data: {
             id: dto.id,
@@ -65,6 +92,8 @@ export class InspectionsService {
             vehicleId: dto.vehicleId,
             signedName: dto.signedName,
             signedAt,
+            tripId,
+            suitable: tripId ? dto.suitable : null,
             checks: { createMany: { data: dto.checks } },
           },
           select: INSPECTION_SELECT,
@@ -78,6 +107,7 @@ export class InspectionsService {
             throw new BadRequestException(INSPECTION_ERRORS.PHOTOS_MISSING);
           }
         }
+        await this.report(tx, notify, driver, dto, signedAt);
         return inspection;
       });
     } catch (error) {
@@ -89,6 +119,75 @@ export class InspectionsService {
   }
 
   // ---- helpers ----
+
+  /** Opens an issue for new damage, moves the trip on and tells the admins what is wrong. */
+  private async report(
+    tx: PrismaTx,
+    notify: Notify,
+    driver: AuthUser,
+    { id, vehicleId, tripId, checks, signedName }: SubmitInspectionDto,
+    signedAt: Date,
+  ) {
+    const companyId = driver.companyId!;
+    const damaged = checks.filter(
+      ({ condition }) => condition === CheckCondition.DAMAGED,
+    );
+    const damage = damaged.map(
+      ({ checkpoint, note }) => `${checkpointLabel(checkpoint)} (${note})`,
+    );
+
+    const failedTrip =
+      tripId &&
+      (await applyToTrip(
+        tx,
+        { tripId, driverId: driver.id, vehicleId, signedAt },
+        damage,
+        signedName,
+      ));
+    if (damaged.length === 0) return;
+
+    await tx.vehicleIssue.createMany({
+      data: damaged.map(({ checkpoint, note }) => ({
+        companyId,
+        vehicleId,
+        inspectionId: id,
+        checkpoint,
+        description: note!, // checked in assertComplete
+        reportedById: driver.id,
+      })),
+      skipDuplicates: true, // already known and still open (partial unique index)
+    });
+    const { plateNumber } = await tx.vehicle.findUniqueOrThrow({
+      where: { id: vehicleId },
+      select: { plateNumber: true },
+    });
+    await this.activity.record(tx, {
+      action: ActivityAction.VEHICLE_ISSUE_REPORTED,
+      actorId: driver.id,
+      companyId,
+      targetName: plateNumber,
+      detail: damage.join(', '),
+    });
+
+    if (failedTrip) {
+      const { targetName, ...message } = failedTrip;
+      await this.activity.record(tx, {
+        action: ActivityAction.TRIP_INSPECTION_FAILED,
+        actorId: driver.id,
+        companyId,
+        targetName,
+        detail: plateNumber,
+      });
+      await notify.admins(message);
+    } else {
+      await notify.admins({
+        type: NotificationType.VEHICLE_ISSUE,
+        title: `Damage reported on ${plateNumber}`,
+        body: `${signedName}: ${damage.join(', ')}`,
+        vehicleId,
+      });
+    }
+  }
 
   private async findOwn(driverId: string, id: string) {
     const found = await this.prisma.client.inspection.findUnique({
@@ -103,7 +202,12 @@ export class InspectionsService {
     return inspection;
   }
 
-  private assertComplete({ checks, photos }: SubmitInspectionDto) {
+  private assertComplete({
+    checks,
+    photos,
+    tripId,
+    suitable,
+  }: SubmitInspectionDto) {
     const refuse = (message: string) => {
       throw new BadRequestException(message);
     };
@@ -111,7 +215,9 @@ export class InspectionsService {
     const checked = new Set(checks.map(({ checkpoint }) => checkpoint));
     if (
       checked.size !== checks.length ||
-      !CHECKPOINT_KEYS.every((key) => checked.has(key))
+      !(tripId ? CHECKPOINT_KEYS : BASIC_CHECKPOINT_KEYS).every((key) =>
+        checked.has(key),
+      )
     ) {
       refuse(INSPECTION_ERRORS.INCOMPLETE);
     }
@@ -121,6 +227,12 @@ export class InspectionsService {
     );
     if (damaged.some(({ note }) => !note)) {
       refuse(INSPECTION_ERRORS.NOTE_REQUIRED);
+    }
+    if (tripId && suitable === undefined) {
+      refuse(INSPECTION_ERRORS.SUITABLE_REQUIRED);
+    }
+    if (tripId && !suitable && damaged.length === 0) {
+      refuse(INSPECTION_ERRORS.NOT_SUITABLE_WHY);
     }
 
     const angles = photos.flatMap(({ angle }) => angle ?? []);

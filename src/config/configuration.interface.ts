@@ -22,6 +22,10 @@ export interface AppConfiguration {
     /** Uploaded photos. In production this must be a volume that survives a deploy. */
     uploadDir: string;
   };
+  push: {
+    /** Only needed when "enhanced push security" is on in the Expo account. */
+    expoAccessToken?: string;
+  };
   mail: {
     host: string;
     port: number;

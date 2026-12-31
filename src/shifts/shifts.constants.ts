@@ -1,5 +1,5 @@
 export const SHIFT_ERRORS = {
-  NO_VEHICLE: 'You have no vehicle assigned. Contact your company.',
+  NO_VEHICLE: 'You have no vehicle or trip assigned. Contact your company.',
   INSPECTION_REQUIRED:
     'Submit a signed inspection of your vehicle before you clock in',
   NOT_CLOCKED_IN: 'You are not clocked in',

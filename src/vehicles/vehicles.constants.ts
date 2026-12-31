@@ -5,6 +5,7 @@ export const VEHICLE_ERRORS = {
   PLATE_TAKEN: 'You already have a vehicle with this plate number',
   DRIVER_NOT_FOUND: 'Driver not found',
   VEHICLE_NOT_ACTIVE: 'Only an active vehicle can be given a driver',
+  ON_TRIP: 'on a trip now. Wait until it is over, or cancel it first',
   DRIVER_NOT_ACTIVE: 'Only an active driver can be given a vehicle',
 } as const;
 

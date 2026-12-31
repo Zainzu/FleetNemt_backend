@@ -73,6 +73,19 @@ enum ActivityAction {
   VEHICLE_DEACTIVATED
   VEHICLE_ASSIGNED
   VEHICLE_UNASSIGNED
+  VEHICLE_ISSUE_REPORTED
+  VEHICLE_ISSUE_RESOLVED
+  DRIVER_LEAVE_ADDED
+  DRIVER_LEAVE_REMOVED
+  TRIP_CREATED
+  TRIP_EDITED
+  TRIP_ASSIGNED
+  TRIP_UNASSIGNED
+  TRIP_INSPECTION_FAILED
+  TRIP_INSPECTION_REVIEWED
+  TRIP_STARTED
+  TRIP_COMPLETED
+  TRIP_CANCELLED
   /// A super admin started or stopped impersonating the company.
   SUPPORT_STARTED
   SUPPORT_ENDED
@@ -141,6 +154,8 @@ model Company {
   impersonations  ImpersonationSession[]
   inspections     Inspection[]
   shifts          Shift[]
+  trips           Trip[]
+  vehicleIssues   VehicleIssue[]
   createdAt       DateTime               @default(now()) @db.Timestamptz
   updatedAt       DateTime               @updatedAt @db.Timestamptz
   deletedAt       DateTime?              @db.Timestamptz
@@ -178,6 +193,14 @@ model User {
   inspections           Inspection[]
   inspectionPhotos      InspectionPhoto[]
   shifts                Shift[]
+  trips                 Trip[]                 @relation("TripDriver")
+  createdTrips          Trip[]                 @relation("TripCreator")
+  tripAssignments       TripAssignment[]
+  tripEvents            TripEvent[]
+  leaves                DriverLeave[]
+  reportedIssues        VehicleIssue[]         @relation("IssueReporter")
+  resolvedIssues        VehicleIssue[]         @relation("IssueResolver")
+  notifications         Notification[]
   createdAt             DateTime               @default(now()) @db.Timestamptz
   updatedAt             DateTime               @updatedAt @db.Timestamptz
   deletedAt             DateTime?              @db.Timestamptz
@@ -208,6 +231,9 @@ model Session {
   impersonationId String?                @db.Uuid
   impersonation   ImpersonationSession?  @relation("CurrentImpersonation", fields: [impersonationId], references: [id], onDelete: Restrict)
   impersonations  ImpersonationSession[] @relation("StartedFrom")
+
+  /// Where this phone's push notifications go. Never used once the login has ended.
+  pushToken String? @unique
 
   @@index([userId])
   @@map("sessions")
@@ -386,19 +412,25 @@ model ImpersonationEvent {
 }
 
 model Vehicle {
-  id          String              @id @default(uuid()) @db.Uuid
-  companyId   String              @db.Uuid
-  company     Company             @relation(fields: [companyId], references: [id])
+  id              String              @id @default(uuid()) @db.Uuid
+  companyId       String              @db.Uuid
+  company         Company             @relation(fields: [companyId], references: [id])
   /// Unique per company, ignoring case, spaces and dashes (unique index in the add_vehicles migration).
-  plateNumber String
-  make        String
-  model       String
-  year        Int
-  status      VehicleStatus       @default(ACTIVE)
-  assignments VehicleAssignment[]
-  inspections Inspection[]
-  createdAt   DateTime            @default(now()) @db.Timestamptz
-  updatedAt   DateTime            @updatedAt @db.Timestamptz
+  plateNumber     String
+  make            String
+  model           String
+  year            Int
+  vin             String?
+  color           String?
+  seats           Int?
+  status          VehicleStatus       @default(ACTIVE)
+  assignments     VehicleAssignment[]
+  inspections     Inspection[]
+  trips           Trip[]
+  tripAssignments TripAssignment[]
+  issues          VehicleIssue[]
+  createdAt       DateTime            @default(now()) @db.Timestamptz
+  updatedAt       DateTime            @updatedAt @db.Timestamptz
 
   @@index([companyId])
   @@map("vehicles")
@@ -465,6 +497,12 @@ model Inspection {
   signedName String
   /// The phone's clock: it may have been offline. createdAt is when it arrived here.
   signedAt   DateTime          @db.Timestamptz
+  /// Set when it was made for a trip. null: the driver's own check, e.g. to clock in.
+  tripId     String?           @db.Uuid
+  trip       Trip?             @relation(fields: [tripId], references: [id])
+  /// The driver's answer to "Is the vehicle suitable for this trip?". Always set with a tripId.
+  suitable   Boolean?
+  issues     VehicleIssue[]
   checks     InspectionCheck[]
   photos     InspectionPhoto[]
   shifts     Shift[]
@@ -472,6 +510,8 @@ model Inspection {
 
   @@index([driverId, vehicleId, signedAt])
   @@index([companyId, createdAt])
+  @@index([vehicleId, createdAt])
+  @@index([tripId])
   @@map("inspections")
 }
 
@@ -523,6 +563,197 @@ model Shift {
   @@index([driverId, startedAt])
   @@index([companyId, startedAt])
   @@map("shifts")
+}
+
+/// A defect or repair of a vehicle. Damage found in an inspection opens one by itself.
+model VehicleIssue {
+  id           String      @id @default(uuid()) @db.Uuid
+  companyId    String      @db.Uuid
+  company      Company     @relation(fields: [companyId], references: [id])
+  vehicleId    String      @db.Uuid
+  vehicle      Vehicle     @relation(fields: [vehicleId], references: [id])
+  /// The inspection that found it, and the checkpoint. null when an admin wrote it down.
+  inspectionId String?     @db.Uuid
+  inspection   Inspection? @relation(fields: [inspectionId], references: [id])
+  checkpoint   String?
+  description  String
+  reportedById String      @db.Uuid
+  reportedBy   User        @relation("IssueReporter", fields: [reportedById], references: [id])
+  createdAt    DateTime    @default(now()) @db.Timestamptz
+  /// null = still open: at most one per vehicle and checkpoint (partial unique index in the
+  /// add_trips migration).
+  resolvedAt   DateTime?   @db.Timestamptz
+  resolvedById String?     @db.Uuid
+  resolvedBy   User?       @relation("IssueResolver", fields: [resolvedById], references: [id])
+  resolution   String?
+
+  @@index([companyId, createdAt])
+  @@index([vehicleId, createdAt])
+  @@map("vehicle_issues")
+}
+
+/// When a driver is away. Trips that overlap it can't be given to them.
+model DriverLeave {
+  id        String   @id @default(uuid()) @db.Uuid
+  driverId  String   @db.Uuid
+  driver    User     @relation(fields: [driverId], references: [id])
+  startsAt  DateTime @db.Timestamptz
+  /// Not included: the moment they are back.
+  endsAt    DateTime @db.Timestamptz
+  reason    String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([driverId, endsAt])
+  @@map("driver_leaves")
+}
+
+/// In the order of a trip. What may follow what is in trips/trip-status.ts.
+enum TripStatus {
+  /// No driver and vehicle yet.
+  PENDING
+  /// The driver hasn't opened it in the app yet.
+  ASSIGNED
+  INSPECTION_REQUIRED
+  /// The inspection found a problem: an admin has to decide.
+  INSPECTION_FAILED
+  READY_TO_START
+  IN_PROGRESS
+  CUSTOMER_PICKED_UP
+  CUSTOMER_DROPPED_OFF
+  WAITING_FOR_CUSTOMER
+  RETURN_JOURNEY
+  COMPLETED
+  CANCELLED
+}
+
+model Trip {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  company   Company @relation(fields: [companyId], references: [id])
+  /// Counts up per company. Shown as TRP-1001.
+  number    Int
+
+  customerName   String
+  customerPhone  String
+  pickupAddress  String
+  dropoffAddress String
+  pickupAt       DateTime @db.Timestamptz
+  /// When the driver and vehicle are expected to be free again: for finding conflicts.
+  endsAt         DateTime @db.Timestamptz
+
+  /// The admin's zone when it was planned, e.g. America/Chicago: for times in push notifications.
+  timeZone String
+
+  /// The driver waits at dropoffAddress and brings the customer back.
+  waitForCustomer Boolean @default(false)
+  waitMinutes     Int?
+  appointment     String?
+  /// Where the customer goes afterwards. null = back to pickupAddress.
+  returnAddress   String?
+  instructions    String?
+
+  status       TripStatus @default(PENDING)
+  /// Both set or both null (CHECK in the add_trips migration). Kept once the trip is over.
+  driverId     String?    @db.Uuid
+  driver       User?      @relation("TripDriver", fields: [driverId], references: [id])
+  vehicleId    String?    @db.Uuid
+  vehicle      Vehicle?   @relation(fields: [vehicleId], references: [id])
+  startedAt    DateTime?  @db.Timestamptz
+  completedAt  DateTime?  @db.Timestamptz
+  cancelledAt  DateTime?  @db.Timestamptz
+  cancelReason String?
+
+  createdById String           @db.Uuid
+  createdBy   User             @relation("TripCreator", fields: [createdById], references: [id])
+  assignments TripAssignment[]
+  events      TripEvent[]
+  inspections Inspection[]
+  createdAt   DateTime         @default(now()) @db.Timestamptz
+  updatedAt   DateTime         @updatedAt @db.Timestamptz
+
+  @@unique([companyId, number])
+  @@index([companyId, status, pickupAt])
+  @@index([driverId, pickupAt])
+  @@index([vehicleId, pickupAt])
+  @@map("trips")
+}
+
+/// Every driver and vehicle a trip was given to. endedAt null = the current one.
+model TripAssignment {
+  id        String    @id @default(uuid()) @db.Uuid
+  tripId    String    @db.Uuid
+  trip      Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driverId  String    @db.Uuid
+  driver    User      @relation(fields: [driverId], references: [id])
+  vehicleId String    @db.Uuid
+  vehicle   Vehicle   @relation(fields: [vehicleId], references: [id])
+  startedAt DateTime  @default(now()) @db.Timestamptz
+  endedAt   DateTime? @db.Timestamptz
+
+  @@index([tripId])
+  @@index([driverId])
+  @@index([vehicleId])
+  @@map("trip_assignments")
+}
+
+enum TripEventType {
+  CREATED
+  EDITED
+  RESCHEDULED
+  ASSIGNED
+  UNASSIGNED
+  STATUS_CHANGED
+  INSPECTION_APPROVED
+  REINSPECTION_REQUESTED
+}
+
+/// The history of a trip. Only ever added to.
+model TripEvent {
+  id        String        @id @default(uuid()) @db.Uuid
+  tripId    String        @db.Uuid
+  trip      Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  type      TripEventType
+  /// The trip's status after it.
+  status    TripStatus
+  detail    String?
+  actorId   String        @db.Uuid
+  actor     User          @relation(fields: [actorId], references: [id])
+  createdAt DateTime      @default(now()) @db.Timestamptz
+
+  @@index([tripId, createdAt])
+  @@map("trip_events")
+}
+
+enum NotificationType {
+  TRIP_ASSIGNED
+  TRIP_UNASSIGNED
+  TRIP_UPDATED
+  TRIP_CANCELLED
+  /// An admin cleared the vehicle after a failed inspection.
+  TRIP_READY
+  TRIP_REINSPECTION
+  /// To the admins from here on.
+  INSPECTION_FAILED
+  VEHICLE_ISSUE
+  TRIP_STARTED
+  TRIP_COMPLETED
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  /// What it is about, for opening it. No relations: an old notification may outlive them.
+  tripId    String?          @db.Uuid
+  vehicleId String?          @db.Uuid
+  readAt    DateTime?        @db.Timestamptz
+  createdAt DateTime         @default(now()) @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
 
 /// A super admin's authenticator app. The row exists from the first setup on.

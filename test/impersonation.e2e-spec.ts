@@ -434,6 +434,7 @@ describe('Impersonation (e2e)', () => {
     ];
     // What an impersonating super admin may call. A new route that is reachable must be added here
     // on purpose, or this test fails.
+    const LIVE = 'GET /api/events'; // allowed, but not called below: it stays open
     const ALLOWED = [
       'GET /api/auth/me',
       'GET /api/activity',
@@ -444,6 +445,24 @@ describe('Impersonation (e2e)', () => {
       'GET /api/drivers/:id',
       'GET /api/vehicles',
       'GET /api/vehicles/counts',
+      'GET /api/vehicles/:id',
+      'GET /api/vehicles/:id/drivers',
+      'GET /api/vehicle-issues',
+      'GET /api/drivers/:driverId/leaves',
+      'GET /api/inspections',
+      'GET /api/inspections/:id',
+      'GET /api/inspections/photos/:photoId',
+      'GET /api/notifications',
+      'GET /api/notifications/unread-count',
+      'GET /api/trips',
+      'GET /api/trips/summary',
+      'GET /api/trips/availability',
+      'GET /api/trips/:id',
+      'POST /api/trips',
+      'PATCH /api/trips/:id',
+      'POST /api/trips/:id/assign',
+      'POST /api/vehicle-issues',
+      LIVE,
       'POST /api/drivers',
       'PATCH /api/drivers/:id',
       'POST /api/vehicles',
@@ -505,7 +524,9 @@ describe('Impersonation (e2e)', () => {
       );
       expect(blocked).toHaveLength(closed.length);
 
-      for (const route of ALLOWED.filter((r) => !r.endsWith('/exit'))) {
+      for (const route of ALLOWED.filter(
+        (r) => !r.endsWith('/exit') && r !== LIVE,
+      )) {
         const { status } = await send(route, boss.token);
         expect([route, [200, 400, 404].includes(status)]).toEqual([
           route,

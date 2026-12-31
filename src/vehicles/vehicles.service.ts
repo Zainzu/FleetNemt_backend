@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ActivityService } from '../activity/activity.service';
 import type { AuthUser } from '../auth/types/auth-user';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { paginate } from '../common/responses/paginated.result';
 import {
   ActivityAction,
@@ -16,9 +17,12 @@ import {
 import { lockCompany } from '../prisma/lock-company';
 import { PrismaTx } from '../prisma/prisma-tx.type';
 import { PrismaService } from '../prisma/prisma.service';
-import { CURRENT, endAssignments } from './assignments';
+import { assertNotOnTrip, CURRENT, endAssignments } from './assignments';
 import { AssignDriverDto } from './dto/assign-driver.dto';
-import { ListVehiclesQueryDto } from './dto/list-vehicles-query.dto';
+import {
+  ListVehiclesQueryDto,
+  VehicleAvailability,
+} from './dto/list-vehicles-query.dto';
 import { SaveVehicleDto } from './dto/save-vehicle.dto';
 import { toVehicle, VEHICLE_SELECT } from './selects/vehicle.select';
 import {
@@ -26,6 +30,13 @@ import {
   VEHICLE_ERRORS,
   VEHICLE_STATUS_ACTIVITY,
 } from './vehicles.constants';
+
+const AVAILABILITY: Record<VehicleAvailability, Prisma.VehicleWhereInput> = {
+  AVAILABLE: { status: VehicleStatus.ACTIVE, assignments: { none: CURRENT } },
+  ASSIGNED: { status: VehicleStatus.ACTIVE, assignments: { some: CURRENT } },
+  IN_MAINTENANCE: { status: VehicleStatus.IN_MAINTENANCE },
+  INACTIVE: { status: VehicleStatus.INACTIVE },
+};
 
 const nameOf = (person: { firstName: string; lastName: string }) =>
   `${person.firstName} ${person.lastName}`;
@@ -61,9 +72,13 @@ export class VehiclesService {
 
   async findAll(
     companyId: string,
-    { page, limit, search, status }: ListVehiclesQueryDto,
+    { page, limit, search, status, availability }: ListVehiclesQueryDto,
   ) {
-    const where: Prisma.VehicleWhereInput = { companyId, status };
+    const where: Prisma.VehicleWhereInput = {
+      companyId,
+      status,
+      AND: availability && AVAILABILITY[availability],
+    };
     if (search) {
       const contains = { contains: search, mode: 'insensitive' as const };
       where.OR = [
@@ -91,6 +106,40 @@ export class VehiclesService {
       this.prisma.client.vehicle.count({ where }),
     ]);
     return paginate(vehicles.map(toVehicle), total, { page, limit });
+  }
+
+  async findOne(companyId: string, id: string) {
+    const vehicle = await this.prisma.client.vehicle.findFirst({
+      where: { id, companyId },
+      select: VEHICLE_SELECT,
+    });
+    if (!vehicle) throw new NotFoundException(VEHICLE_ERRORS.NOT_FOUND);
+    return toVehicle(vehicle);
+  }
+
+  /** Who drove it and when, newest first. */
+  async history(
+    companyId: string,
+    vehicleId: string,
+    { page, limit }: PaginationQueryDto,
+  ) {
+    const where = { vehicleId, vehicle: { companyId } };
+    const [items, total] = await Promise.all([
+      this.prisma.client.vehicleAssignment.findMany({
+        where,
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          startedAt: true,
+          endedAt: true,
+          driver: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      this.prisma.client.vehicleAssignment.count({ where }),
+    ]);
+    return paginate(items, total, { page, limit });
   }
 
   /** Vehicles per status: of the company, or of all companies for a super admin. */
@@ -148,6 +197,9 @@ export class VehiclesService {
       const current = await this.findForChange(tx, companyId, id);
       if (current.status === status) return current; // nothing changed, nothing to record
 
+      if (status === VehicleStatus.INACTIVE) {
+        await assertNotOnTrip(tx, { vehicleId: id });
+      }
       const freed = status === VehicleStatus.INACTIVE ? current.driver : null;
       if (freed) await endAssignments(tx, { vehicleId: id });
       await this.activity.record(tx, {
@@ -182,6 +234,9 @@ export class VehiclesService {
       const { driver: current, plateNumber } = vehicle;
       if ((current?.id ?? null) === driverId) return vehicle; // already so
 
+      await assertNotOnTrip(tx, {
+        OR: [{ vehicleId: id }, ...(driverId ? [{ driverId }] : [])],
+      });
       if (driverId === null) {
         await endAssignments(tx, { vehicleId: id });
         await this.activity.record(tx, {
